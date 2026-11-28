@@ -85,7 +85,7 @@ impl EntrySlice<'_> {
         (0..self.len()).map(move |i| self.get(i).unwrap())
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "build"))]
     pub fn as_ptr(self) -> *const u8 {
         match self {
             Self::Full(entries) => entries.as_ptr().cast(),

@@ -1,12 +1,12 @@
 //! 品詞・活用と連続した語を限定し、成句の候補を補正する。語義一般・人名には広げない。
 //!
 //! 読みの根拠（小学館の辞典を掲載するコトバンク）:
-//! - https://kotobank.jp/word/真に受ける-632659
-//! - https://kotobank.jp/word/身を粉にする-636948
-//! - https://kotobank.jp/word/えも言われぬ-446752
-//! - https://kotobank.jp/word/体良-2064820
-//! - https://kotobank.jp/word/間も無く-635819
-//! - https://kotobank.jp/word/分-122190
+//! - <https://kotobank.jp/word/真に受ける-632659>
+//! - <https://kotobank.jp/word/身を粉にする-636948>
+//! - <https://kotobank.jp/word/えも言われぬ-446752>
+//! - <https://kotobank.jp/word/体良-2064820>
+//! - <https://kotobank.jp/word/間も無く-635819>
+//! - <https://kotobank.jp/word/分-122190>
 
 use super::Token;
 use crate::anchors::Anchors;
