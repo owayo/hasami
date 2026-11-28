@@ -240,8 +240,14 @@ fn cmd_bench_file(dict_path: &Path, file: &Path, passes: usize) -> io::Result<()
 
 fn cmd_export_sentence_exceptions(dict_path: &Path, output: Option<&Path>) -> io::Result<()> {
     let dict = Dictionary::load(dict_path)?;
-    let surfaces = dict.surfaces()?;
-    let words = hasami::sentence::extract_candidates(surfaces.iter().map(String::as_str));
+    let mut candidates = Vec::new();
+    let surface_count = dict.for_each_surface(|surface| {
+        // 字幅を畳んでも文末記号かどうかは変わらない。候補だけを複製する。
+        if surface.chars().any(hasami::sentence::is_sentence_ender) {
+            candidates.push(surface.to_owned());
+        }
+    })?;
+    let words = hasami::sentence::extract_candidates(candidates.iter().map(String::as_str));
     let source = dict_path.display();
     let mut text = String::new();
     text.push_str("# 文末記号を含む語の例外表（sentence モジュールの組み込みの例外表）\n#\n");
@@ -277,7 +283,7 @@ fn cmd_export_sentence_exceptions(dict_path: &Path, output: Option<&Path>) -> io
     text.push_str(&format!(
         "# 件数: {} 語（辞書の {} 表層形から抽出）\n",
         words.len(),
-        surfaces.len()
+        surface_count
     ));
     for word in &words {
         text.push_str(word);
@@ -290,7 +296,7 @@ fn cmd_export_sentence_exceptions(dict_path: &Path, output: Option<&Path>) -> io
     eprintln!(
         "Extracted {} words from {} surfaces{}",
         words.len(),
-        surfaces.len(),
+        surface_count,
         output.map_or_else(String::new, |p| format!(" -> {}", p.display()))
     );
     Ok(())
@@ -392,6 +398,28 @@ fn cmd_info(dict_path: &Path, verify: bool) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_exceptions_counts_all_surfaces_and_deduplicates_folded_words() {
+        use hasami::dict::{DictBuilder, DictEntry};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.hsd");
+        let output = dir.path().join("exceptions.txt");
+        let mut builder = DictBuilder::new();
+        for surface in ["話．", "普通", "語！", "語!", "？先頭", "A⁈"] {
+            builder.add_entry(DictEntry {
+                surface: surface.into(),
+                ..Default::default()
+            });
+        }
+        builder
+            .write_hsd(&path, &Default::default(), |_, _| {})
+            .unwrap();
+        cmd_export_sentence_exceptions(&path, Some(&output)).unwrap();
+        let text = std::fs::read_to_string(output).unwrap();
+        assert!(text.ends_with("# 件数: 3 語（辞書の 6 表層形から抽出）\nA⁈\n話．\n語!\n"));
+    }
 
     #[test]
     fn test_bench_rejects_zero_iterations() {

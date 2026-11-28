@@ -94,7 +94,7 @@ hasami/
 │   ├── convert-unidic-csv.py  # UniDic CSV → IPAdic互換フォーマット変換
 │   ├── find_foreign_names.py  # 外国人名の削除リストを生成（Unihan の字音と照合）
 │   ├── bench-dictionary-download.py # 配布辞書の取得の性能比較（ローカル HTTP、変更前後を交互に）
-│   ├── bench-dictionary-tooling.py  # info --verify・export の性能比較（辞書を全件なめる経路）
+│   ├── bench-dictionary-tooling.py  # 辞書の全件検証・CSV 出力・文分割の例外表抽出の性能比較
 │   └── bench-tokenize.py            # 解析の費用の版どうしの比較（Issue #119 の固定入力。命令数・サイクル・出力の一致）
 ├── hasami-python/      # Python バインディング (PyO3)
 │   ├── src/lib.rs
@@ -178,6 +178,8 @@ hasami/
 - `Dictionary::surfaces()` - 全表層形（重複なし、バイト順）。`hsd::trie::Trie::for_each_key(cb)` が
   キーごとの `String` を作らずに貸し、`Dictionary` 側は 1 本の緩衝と (群, 位置, 長さ) で持つ
   （`verify`・`export`・`repair` が通る。`Trie::keys()` はこれを集めた `Vec<(u32, String)>`）
+- `Dictionary::for_each_surface(cb)` は全表層形を順不同で一度ずつ貸し、件数を返す。
+  `export-sentence-exceptions` はこの列挙中に文末記号を含む語を選び、例外表をバイト順で出力する。
 - `Dictionary::from_static(bytes)` / `hasami::include_hsd!(path)` - 実行ファイルに埋め込んだ辞書を複製せずに読む（`Storage::Static`）。
   先頭は 8 バイト境界（型付きスライスが要るのは 4 だが `from_bytes` の所有バッファにそろえた）。マクロは 64 にそろえる
   （セクションがキャッシュラインに乗る）。境界になければ複製に切り替えずに `DictError::Invalid`（辞書でなければ先に `NotHsd` など）。
@@ -242,8 +244,8 @@ Windows のローカルでは `make SHELL=C:/PROGRA~1/Git/bin/sh.exe ci` で Git
 （System32 の `bash.exe` は WSL の起動用）。手順は `docs/development.md`。
 辞書取得の性能比較には `scripts/bench-dictionary-download.py` を使う。ローカル HTTP から同じ辞書を取得し、
 変更前後を交互に測る。Windows では CPU 時間と最大 Working Set も記録する。
-辞書を全件なめる `info --verify`・`export` の性能比較には `scripts/bench-dictionary-tooling.py` を使う。
-同じく変更前後を交互に測り、毎回出力（検証の報告・CSV）が変更前後で一致することも確かめる。
+辞書全体を走査する `info --verify`・`export`・`export-sentence-exceptions` の性能比較には
+`scripts/bench-dictionary-tooling.py` を使う。変更前後を交互に測り、検証結果・CSV・例外表の一致も確かめる。
 過去の数値は [docs/measurements/dictionary-tooling-20261030/README.md](docs/measurements/dictionary-tooling-20261030/README.md)。
 
 独自 CSV は非公開の `owayo/hasami-dictionaries` で管理し、公開側では `dict/` 全体を追跡しない。

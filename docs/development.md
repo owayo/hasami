@@ -35,9 +35,10 @@ mise exec -- cargo build --workspace
 mise exec -- cargo test --locked --workspace --exclude hasami-python -- --ignored distributed
 ```
 
-辞書を全件なめる経路（`info --verify`・`export`）の性能を変えたときは、変更前後のバイナリを
-`scripts/bench-dictionary-tooling.py` に渡して交互に測る。出力（検証の報告・CSV）が変更前後で
-一致することもスクリプトが毎回確かめる。
+辞書全体を走査する操作（`info --verify`・`export`・`export-sentence-exceptions`）の性能を変えたときは、変更前後のバイナリを
+`scripts/bench-dictionary-tooling.py` に渡して交互に測る。出力（検証の報告・CSV・例外表）が変更前後で
+一致することもスクリプトが毎回確かめる。例外表だけを測るには `--job exceptions` を指定する。
+[配布辞書 3 種での例外表の測定結果](measurements/sentence-exceptions-20261128/README.md)
 
 ```bash
 mise exec -- python scripts/bench-dictionary-tooling.py   --before <変更前のhasami.exe> --after <変更後のhasami.exe>   --dict dict/ipadic.hsd --dict dict/ipadic-neologd-sudachi.hsd   --rounds 7 --output <出力先>/tooling.jsonl

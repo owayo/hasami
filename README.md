@@ -232,6 +232,9 @@ flowchart TD
 
 ## ベンチマーク
 
+推奨辞書から文分割の例外表 18,761 語を抽出する時間は、Windows で 3.57 秒から 0.64 秒に短縮しました（各 5 回の中央値）。
+最大メモリ使用量は 502 MiB から 143 MiB になりました。[配布辞書 3 種の測定条件と結果](docs/measurements/sentence-exceptions-20261128/README.md)
+
 2026-10-27、正式版 **26.10.107** を測定しました。AMD Ryzen 7 5700X（8 コア・16 論理 CPU）・RAM 32 GiB、Windows 11 10.0.26300 x64。
 入力は青空文庫の夏目漱石『坊っちゃん』482 行・265,281 B。Rust 1.99.1、Python 3.14.10、Temurin Java 27+35、uv 0.13.5、Gradle 9.8.2、hyperfine 2.0.0 を使いました。
 Python 3.15 では mecab-python3 1.0.12 をビルドできなかったため、全 Python 構成を 3.14 系の最新版 3.14.10 にそろえています。

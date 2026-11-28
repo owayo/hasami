@@ -75,6 +75,10 @@ match analyzer.try_tokenize("東京都に住んでいる") {
 辞書は mmap で読み込むので、読み込み中の辞書ファイルを書き換えたり切り詰めたりしてはいけない。
 辞書を差し替えるときは別名で書いてから rename する（`hasami build` / `merge` / `repair` の出力はそうしている）。
 
+`Dictionary::for_each_surface(|surface| { ... })` は各表層形を一度ずつ `&str` で渡し、
+成功時に件数を返す。順序は不定で、途中で壊れた辞書に当たると、それまでの語を渡した時点でエラーを返す。
+全表層形をバイト順の `Vec<String>` で受け取るには `Dictionary::surfaces()` を使う。
+
 ## 単一数量と識別子の文字列正規化
 
 前処理で単一の数量・識別子と判定した区間は、`Analyzer` の次の API で正規化できる。

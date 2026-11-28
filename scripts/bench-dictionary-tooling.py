@@ -1,7 +1,6 @@
-"""辞書を全件なめるコマンド（info --verify・export）を、変更前後の CLI を交互に実行して測る。
+"""変更前後の CLI で辞書の全件検証・CSV 出力・例外表の抽出を交互に測る。
 
-解析（`hasami bench`）と違い、`Dictionary::for_each_entry` と `Dictionary::verify` が通る
-全群の列挙を測る。出力が変更前後で一致することも毎回確かめる。
+出力が変更前後で一致することも毎回確かめる。
 """
 
 import argparse
@@ -19,6 +18,10 @@ from pathlib import Path
 JOBS = {
     "verify": (("info", "--dict", "{dict}", "--verify"), False),
     "export": (("export", "--dict", "{dict}", "--output", "{out}"), True),
+    "exceptions": (
+        ("export-sentence-exceptions", "--dict", "{dict}", "--output", "{out}"),
+        True,
+    ),
 }
 
 

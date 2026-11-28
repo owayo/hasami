@@ -189,17 +189,20 @@ struct Groups {
     spans: Vec<(u32, u32, u32)>,
 }
 
+// Groups の位置と長さを u32 に収める。順不同で列挙するときも同じ上限を検査する。
+fn surface_end(start: usize, key: &str) -> Result<usize, trie::TrieError> {
+    start
+        .checked_add(key.len())
+        .filter(|&end| end <= u32::MAX as usize)
+        .ok_or_else(|| {
+            trie::TrieError::Corrupt("the surfaces add up to more than 4GiB".to_string())
+        })
+}
+
 impl Groups {
     fn push(&mut self, value: u32, key: &str) -> Result<(), trie::TrieError> {
-        // 位置と長さを u32 で持つので、表層形の総量が 4GiB を超える辞書は扱わない
-        // （終わりの位置で確かめるので、位置と長さの両方が u32 に収まる）
         let start = self.text.len();
-        let end = start
-            .checked_add(key.len())
-            .filter(|&end| end <= u32::MAX as usize)
-            .ok_or_else(|| {
-                trie::TrieError::Corrupt("the surfaces add up to more than 4GiB".to_string())
-            })?;
+        let end = surface_end(start, key)?;
         self.spans.push((value, start as u32, (end - start) as u32));
         self.text.push_str(key);
         Ok(())
@@ -728,7 +731,22 @@ impl Dictionary {
         })
     }
 
-    /// 全表層形（重複なし、バイト順）。文分割の例外表の抽出などに使う
+    /// 各表層形を一度ずつコールバックへ渡し、件数を返す。列挙順は不定。
+    /// 辞書の破損を途中で検出した場合、それまでの表層形は既にコールバックへ渡されている。
+    /// バイト順の一覧が必要な場合は [`Self::surfaces`] を使う。
+    pub fn for_each_surface(&self, mut visit: impl FnMut(&str)) -> Result<usize, DictError> {
+        let mut bytes = 0;
+        let mut count = 0;
+        self.trie().for_each_key(|_, surface| {
+            bytes = surface_end(bytes, surface)?;
+            visit(surface);
+            count += 1;
+            Ok(())
+        })?;
+        Ok(count)
+    }
+
+    /// 全表層形（重複なし、バイト順）
     pub fn surfaces(&self) -> Result<Vec<String>, DictError> {
         let groups = self.groups()?;
         Ok(groups.iter().map(|(_, key)| key.to_owned()).collect())

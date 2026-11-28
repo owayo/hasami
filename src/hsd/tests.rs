@@ -250,7 +250,7 @@ fn lookup_returns_every_prefix_and_group() {
     assert!(dict.lookup("大阪").unwrap().is_empty());
 }
 
-/// 表層形の重複なしの一覧（`hasami export-sentence-exceptions` が使う）
+/// 一覧とコールバックが、複数候補を持つ語を含めて同じ表層形を一度ずつ返す。
 #[test]
 fn surfaces_are_deduplicated_and_in_byte_order() {
     let mut expected: Vec<String> = sample_entries()
@@ -264,6 +264,13 @@ fn surfaces_are_deduplicated_and_in_byte_order() {
 
     let dict = sample_builder().build().unwrap();
     assert_eq!(dict.surfaces().unwrap(), expected);
+    let mut visited = Vec::new();
+    let count = dict
+        .for_each_surface(|key| visited.push(key.to_owned()))
+        .unwrap();
+    visited.sort_unstable();
+    assert_eq!(count, expected.len());
+    assert_eq!(visited, expected);
     assert_eq!(dict.verify().unwrap().groups, expected.len());
 
     // mmap で読んだ辞書でも同じ（末尾圧縮に入る長いキーと BMP 外の字を含む）
