@@ -168,7 +168,7 @@ pub(crate) struct AsciiPlan {
     year_starts: Vec<usize>,
     fullwidth_calendar_years: Vec<Range<usize>>,
 
-    comma_year_starts: Vec<usize>,
+    punctuated_years: Vec<(usize, &'static str)>,
     negative_decimals: Vec<Range<usize>>,
     known_negative_decimals: Vec<Range<usize>>,
     unit_frames: Vec<super::units::Frame>,
@@ -451,8 +451,12 @@ impl AsciiPlan {
         self.kanji_starts.binary_search(&start).is_ok()
     }
 
-    pub(super) fn comma_year_start(&self, start: usize) -> bool {
-        self.comma_year_starts.binary_search(&start).is_ok()
+    pub(super) fn punctuated_year_suffix(&self, start: usize) -> Option<&'static str> {
+        let i = self
+            .punctuated_years
+            .binary_search_by_key(&start, |&(pos, _)| pos)
+            .ok()?;
+        Some(self.punctuated_years[i].1)
     }
 
     pub(super) fn has_month_in(&self, start: usize, end: usize) -> bool {
@@ -515,8 +519,9 @@ impl AsciiPlan {
         // 絞り込む前からある判定（下の ASCII・全角の有無）に使う
         let found = Anchors::scan(input);
         let anchors = found.gated();
+        let mut punctuated_years = Vec::new();
         let mut kanji_starts = if super::kanji::may_find(anchors) {
-            super::kanji::number_starts(input, offset, anchors)
+            super::kanji::number_starts(input, offset, anchors, &mut punctuated_years)
         } else {
             Vec::new()
         };
@@ -531,7 +536,6 @@ impl AsciiPlan {
             kanji_starts.dedup();
         }
 
-        let comma_year_starts = super::kanji::comma_year_starts(input, offset, &kanji_starts);
         let mut plan = Self {
             input_end: offset + input.len(),
             month_starts: if super::month::may_find(anchors) {
@@ -554,7 +558,7 @@ impl AsciiPlan {
                 Vec::new()
             },
 
-            comma_year_starts,
+            punctuated_years,
             // 「万」「億」と「〇」「零」の両方があるときだけ（錨で先に絞ってから文字を確かめる）
             scaled_bad_ends: if anchors.contains(Anchors::KANJI_ZERO)
                 && anchors.intersects(Anchors::KANJI_PLACE)
