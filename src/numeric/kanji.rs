@@ -117,25 +117,30 @@ fn comma_existing_year(prefix: &str, suffix: &str) -> bool {
         }
 }
 
-pub(super) fn comma_year_starts(input: &str, offset: usize, starts: &[usize]) -> Vec<usize> {
-    starts
-        .iter()
-        .copied()
-        .filter(|&start| {
-            let start = start - offset;
-            let end = input[start..]
-                .char_indices()
-                .take_while(|&(_, c)| digit(c).is_some())
-                .map(|(i, c)| start + i + c.len_utf8())
-                .last()
-                .unwrap_or(start);
-            start < end && comma_existing_year(&input[..start], &input[end..])
-        })
-        .collect()
-}
-
-fn marked_comma_year(plan: &AsciiPlan, start: usize) -> bool {
-    plan.comma_year_start(start)
+/// 元入力が「和文の見出し.六〇年代.」の一行なら、終止のピリオドを文末とみなす。
+/// 見出し全体を調べ、URL、パス、空白を挟むラベルや複数の拡張子を持つ名前を除く。
+fn punctuated_year_suffix(prefix: &str, raw: &str, suffix: &str) -> Option<&'static str> {
+    if !suffix.starts_with('年') {
+        return None;
+    }
+    if comma_existing_year(prefix, suffix) {
+        return Some(if suffix.starts_with("年代") {
+            "年代"
+        } else {
+            "年"
+        });
+    }
+    let heading = prefix.strip_suffix('.')?;
+    (suffix == "年代."
+        && raw.ends_with(['〇', '零'])
+        && raw.chars().count() == 2
+        && !heading.is_empty()
+        && !identifier_prefix(heading)
+        && !heading.ends_with("ファイル名")
+        && heading
+            .chars()
+            .all(|c| matches!(c, 'ぁ'..='ゖ' | 'ァ'..='ヺ' | 'ー' | '\u{3400}'..='\u{9fff}')))
+    .then_some("年代")
 }
 
 fn pair2_suffix(raw: &str) -> Option<(&'static str, &'static str)> {
@@ -174,7 +179,12 @@ fn pair2_counter(raw: &str, suffix: &Token) -> bool {
 ///
 /// `anchors` は入力の錨。全角の数字が無ければ純全角数量を、漢数字の数字が無ければ漢数字列を探さない
 /// （どちらもその文字からしか始まらない）。
-pub(super) fn number_starts(input: &str, offset: usize, anchors: Anchors) -> Vec<usize> {
+pub(super) fn number_starts(
+    input: &str,
+    offset: usize,
+    anchors: Anchors,
+    punctuated_years: &mut Vec<(usize, &'static str)>,
+) -> Vec<usize> {
     // 純全角数量も同じ全入力planで開始位置を保ち、漢数字の値や適用条件は広げない。
     let mut starts = if anchors.intersects(Anchors::WIDE_DIGIT) {
         super::fullwidth::number_starts(input, offset, |prefix| {
@@ -228,18 +238,22 @@ pub(super) fn number_starts(input: &str, offset: usize, anchors: Anchors) -> Vec
         {
             continue;
         }
+        let year_suffix = punctuated_year_suffix(&input[..start], raw, &input[end..]);
         if value(raw).is_some()
             // ゼロのない二字列は「二、三」のような概数と区別できない。
             && (raw.contains(['〇', '零']) || raw.chars().count() >= 3 || pair2_global(raw, &input[end..]))
             && (!identifier_prefix(&input[..start])
                 || (pair2_global(raw, &input[end..]) && pair2_comma_prefix(&input[..start]))
-                || comma_existing_year(&input[..start], &input[end..]))
+                || year_suffix.is_some())
             && !input[end..].chars().next().is_some_and(|c| {
                 // 英字・% は実トークンの単位認識と、その末尾の境界で絞る。
                 identifier_neighbor(c) && !c.is_ascii_alphabetic() && c != '%'
             })
         {
             starts.push(offset + start);
+            if let Some(suffix) = year_suffix {
+                punctuated_years.push((offset + start, suffix));
+            }
         }
     }
     starts.sort_unstable();
@@ -280,7 +294,8 @@ fn candidate<'a>(
     unit: impl Fn(&str) -> bool,
 ) -> Option<(&'a str, u64)> {
     let first = &out[range.start];
-    let comma_year = marked_comma_year(plan, first.start);
+    let year_suffix = plan.punctuated_year_suffix(first.start);
+    let punctuated_year = year_suffix.is_some();
     let last = &out[range.end - 1];
     let raw = input.get(first.start.checked_sub(offset)?..last.end.checked_sub(offset)?)?;
     let value = value(raw)?;
@@ -321,8 +336,9 @@ fn candidate<'a>(
     {
         return None;
     }
-    if comma_year
+    if let Some(expected) = year_suffix
         && !(suffix.is_known_base_form()
+            && suffix.surface.as_ref() == expected
             && pos_has(&suffix.pos, "名詞,接尾,助数詞")
             && match suffix.surface.as_ref() {
                 "年" => super::has_reading(suffix, &["ネン"]),
@@ -348,7 +364,7 @@ fn candidate<'a>(
     if (raw == "二十" && !native_day20) || (range.len() == 1 && first.is_known && !native_day20) {
         return None;
     }
-    let protected_end = if native_day20 || finite_pair || comma_year || scaled {
+    let protected_end = if native_day20 || finite_pair || punctuated_year || scaled {
         suffix.end
     } else {
         last.end
@@ -367,7 +383,7 @@ fn candidate<'a>(
             && !native_day20 && !finite_pair)
         || !quantity(suffix, &unit)
         || !ascii::unit_boundary(input, offset, suffix)
-        || ((finite_pair || comma_year) && (suffix.start.checked_sub(offset).and_then(|start| suffix.end.checked_sub(offset).and_then(|end| input.get(start..end))) != Some(suffix.surface.as_ref())))
+        || ((finite_pair || punctuated_year) && (suffix.start.checked_sub(offset).and_then(|start| suffix.end.checked_sub(offset).and_then(|end| input.get(start..end))) != Some(suffix.surface.as_ref())))
         || !out[range.clone()].iter().all(|t| {
             let (Some(start), Some(end)) = (t.start.checked_sub(offset), t.end.checked_sub(offset))
             else {
@@ -375,13 +391,13 @@ fn candidate<'a>(
             };
             input.get(start..end) == Some(t.surface.as_ref())
                 && standard_kanji_readings(&t.surface, &t.reading, &t.pronunciation)
-                && (!(native_day20 || finite_pair || comma_year || scaled)
+                && (!(native_day20 || finite_pair || punctuated_year || scaled)
                     || super::numeral_value(std::iter::once(t.surface.as_ref())).is_some_and(
                         |value| {
                             super::numeral_value(std::iter::once(t.base_form.as_ref())) == Some(value)
                         },
                     ))
-                && (!(finite_pair || comma_year || scaled) || (t.is_uninflected()))
+                && (!(finite_pair || punctuated_year || scaled) || (t.is_uninflected()))
         })
     {
         return None;
@@ -785,16 +801,21 @@ mod tests {
     }
 
     #[test]
-    fn ascii_comma_terminal_decade_uses_only_the_original_input_end() {
+    fn ascii_punctuation_terminal_decade_uses_only_the_original_input_end() {
         let raw = "六〇年代";
-        for full in ["例,六〇年代.", "例,七〇年代,六〇年代."] {
+        for full in [
+            "例,六〇年代.",
+            "例,七〇年代,六〇年代.",
+            "例.六〇年代.",
+            "見出し.六〇年代.",
+        ] {
             let start = full.rfind(raw).unwrap() + 31;
             let mut out = decade_tokens(raw, start);
             out[0].word_cost = 321;
             out[1].word_cost = -97;
             let suffix = out[2].clone();
             let plan = AsciiPlan::new(full, 31);
-            // The sentence punctuation can be outside the local tokenization chunk.
+            // 終止のピリオドは解析中のチャンクの外にある。
             apply(raw, start, &mut out, 0, &plan, &[], |_| false);
             let expected = vec![
                 Token {
@@ -829,7 +850,18 @@ mod tests {
             "例,六〇年代.]",
             "例,六〇年代.}",
             "例,六〇年代.」",
-            "例.六〇年代.",
+            "http://例.六〇年代.",
+            "記録.六〇年代.資料",
+            "ファイル名 例.六〇年代",
+            "ファイル名 例.六〇年代.",
+            "資料/例.六〇年代.",
+            "資料\\例.六〇年代.",
+            "記録.例.六〇年代.",
+            "A.六〇年代.",
+            "一.六〇年代.",
+            "型番.六〇年代.",
+            "例.六〇年代.txt",
+            "例.六〇年代",
             "例,六〇年代/",
             "A,六〇年代.",
             "1,六〇年代.",
@@ -869,6 +901,19 @@ mod tests {
             before,
             "the existing 年 guard is unchanged"
         );
+        // 元入力の「年代」が「年」「代」に分かれた辞書では、年だけを助数詞として使わない。
+        let mut split = pair_tokens("六〇年代", 4);
+        let before = format!("{split:?}");
+        apply(
+            "六〇年代",
+            4,
+            &mut split,
+            0,
+            &AsciiPlan::new("例.六〇年代.", 0),
+            &[],
+            |_| false,
+        );
+        assert_eq!(format!("{split:?}"), before);
         for mutation in 0..5 {
             let full = "例,六〇年代.";
             let mut out = decade_tokens(raw, 4);
