@@ -325,3 +325,33 @@ fn distributed_song_title_and_particle_de() {
         }
     }
 }
+
+#[test]
+#[ignore = "配布辞書が必要"]
+fn distributed_sensory_terms_have_common_noun_readings() {
+    let dir = std::env::var("HASAMI_TEST_DICT_DIR")
+        .unwrap_or_else(|_| format!("{}/dict", env!("CARGO_MANIFEST_DIR")));
+    for name in ["ipadic-neologd", "ipadic-neologd-sudachi"] {
+        let mut analyzer = Analyzer::load(format!("{dir}/{name}.hsd")).unwrap();
+        for (surface, reading, pronunciation) in [
+            ("平衡覚", "ヘイコウカク", "ヘイコーカク"),
+            ("平衡砂", "ヘイコウサ", "ヘイコーサ"),
+            ("聴細胞", "チョウサイボウ", "チョーサイボー"),
+            ("色素胞", "シキソホウ", "シキソホー"),
+            ("視紅", "シコウ", "シコー"),
+            ("舌乳頭", "ゼツニュウトウ", "ゼツニュートー"),
+            ("原皮質", "ゲンヒシツ", "ゲンヒシツ"),
+        ] {
+            for text in [surface.to_string(), format!("{surface}を調べる。")] {
+                let tokens = analyzer.try_tokenize(&text).unwrap();
+                let token = &tokens[0];
+                assert!(token.is_known, "{name}: {text}");
+                assert_eq!(&*token.surface, surface, "{name}: {text}");
+                assert_eq!(&*token.pos, "名詞,一般,*,*", "{name}: {text}");
+                assert_eq!(&*token.reading, reading, "{name}: {text}");
+                assert_eq!(&*token.pronunciation, pronunciation, "{name}: {text}");
+                assert_eq!(&text[token.start..token.end], surface, "{name}: {text}");
+            }
+        }
+    }
+}
