@@ -223,3 +223,63 @@ fn distributed_common_dormitory_closure_reading_and_boundaries() {
         }
     }
 }
+
+#[test]
+#[ignore = "配布辞書が必要"]
+fn distributed_baidu_company_temperature_and_surname() {
+    let dir = std::env::var("HASAMI_TEST_DICT_DIR")
+        .unwrap_or_else(|_| format!("{}/dict", env!("CARGO_MANIFEST_DIR")));
+    let mut analyzer = Analyzer::load(format!("{dir}/ipadic-neologd-sudachi.hsd")).unwrap();
+    for text in [
+        "検索会社の百度（バイドゥ）が発表した。",
+        "「百度(バイドゥ)」のサービスを利用した。",
+        "検索サイト,百度,バイドゥ,で調べた。",
+        "百度で検索する。",
+    ] {
+        let tokens = analyzer.try_tokenize(text).unwrap();
+        let company = tokens
+            .iter()
+            .find(|t| t.surface.as_ref() == "百度")
+            .unwrap();
+        assert!(company.is_known, "{text}");
+        assert_eq!(company.pos.as_ref(), "名詞,固有名詞,組織,*", "{text}");
+        assert_eq!(company.reading.as_ref(), "バイドゥ", "{text}");
+        assert_eq!(company.pronunciation.as_ref(), "バイドゥ", "{text}");
+        assert_eq!(&text[company.start..company.end], "百度", "{text}");
+    }
+    for text in ["湯温は百度だ。", "水温は百度に達した。"] {
+        let tokens = analyzer.try_tokenize(text).unwrap();
+        let pair = tokens
+            .windows(2)
+            .find(|p| p[0].surface.as_ref() == "百")
+            .unwrap();
+        for (word, (surface, pos, reading)) in pair.iter().zip([
+            ("百", "名詞,数,*,*", "ヒャク"),
+            ("度", "名詞,接尾,助数詞,*", "ド"),
+        ]) {
+            assert_eq!(word.pos.as_ref(), pos, "{text}");
+            assert_eq!(word.reading.as_ref(), reading, "{text}");
+            assert_eq!(word.pronunciation.as_ref(), reading, "{text}");
+            assert_eq!(&text[word.start..word.end], surface, "{text}");
+        }
+        assert_eq!(pair[0].end, pair[1].start);
+    }
+    for text in [
+        "百度さんが来た。",
+        "気温は百度さんが記録した。",
+        "百度（ヒャクド）さん",
+        "百度 (バイドゥ)を利用する。",
+        "百度,バイドゥ,を並べた。",
+    ] {
+        let tokens = analyzer.try_tokenize(text).unwrap();
+        let name = tokens
+            .iter()
+            .find(|t| t.surface.as_ref() == "百度")
+            .unwrap();
+        assert_eq!(name.pos.as_ref(), "名詞,固有名詞,人名,姓", "{text}");
+        assert_eq!(name.reading.as_ref(), "ヒャクド", "{text}");
+    }
+    let tokens = analyzer.try_tokenize("百度参り").unwrap();
+    assert_eq!(tokens[0].surface.as_ref(), "百度参り");
+    assert_eq!(tokens[0].reading.as_ref(), "ヒャクドマイリ");
+}

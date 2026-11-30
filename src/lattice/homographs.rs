@@ -24,6 +24,9 @@ type Candidate = (&'static str, &'static str, &'static str, &'static str);
 
 // 表層形・原形・品詞・読み。発音や単語コストは選んだ辞書エントリの値を使う。
 const RICE_VOLUME: &[Candidate] = &[("数", "数", NUMBER, "スウ"), ("合", "合", COUNTER, "ゴウ")];
+const BAIDU: &[Candidate] = &[("百度", "百度", "名詞,固有名詞,組織,*", "バイドゥ")];
+const HUNDRED_DEGREES: &[Candidate] =
+    &[("百", "百", NUMBER, "ヒャク"), ("度", "度", COUNTER, "ド")];
 const DOUBLE: &[Candidate] = &[("二", "二", NUMBER, "ニ"), ("重", "重", COUNTER, "ジュウ")];
 const STONE_QUESTION: &[Candidate] = &[
     ("石", "石", NOUN, "イシ"),
@@ -152,6 +155,96 @@ fn directional_frame(tokens: &[Token], i: usize) -> Option<Range<usize>> {
 
 type Correction = (Range<usize>, &'static [Candidate], usize);
 
+// 社名の読みを明記する丸括弧と、独立した語を並べる読点を区別する。
+fn baidu_annotation(frame: &[Token]) -> bool {
+    let [target, open, kana, close] = frame else {
+        return false;
+    };
+    target.surface.as_ref() == "百度"
+        && matches!(
+            (open.surface.as_ref(), close.surface.as_ref()),
+            ("（", "）") | ("(", ")")
+        )
+        && open.pos.as_ref() == "記号,括弧開,*,*"
+        && close.pos.as_ref() == "記号,括弧閉,*,*"
+        && company_kana(kana)
+}
+
+fn company_kana(token: &Token) -> bool {
+    token.is_known
+        && token.is_uninflected()
+        && token.surface.as_ref() == "バイドゥ"
+        && token.reading.as_ref() == "バイドゥ"
+        && token.pronunciation.as_ref() == "バイドゥ"
+        && matches!(token.base_form.as_ref(), "Baidu" | "バイドゥ")
+        && token.pos.starts_with("名詞,固有名詞,")
+}
+
+fn baidu_frame(tokens: &[Token], i: usize) -> Option<Correction> {
+    let token = &tokens[i];
+    if !token.is_known_base_form()
+        || !matches!(
+            (
+                token.pos.as_ref(),
+                token.reading.as_ref(),
+                token.pronunciation.as_ref()
+            ),
+            (SURNAME, "ヒャクド", "ヒャクド")
+                | ("名詞,固有名詞,一般,*", "パイトゥ", "パイトゥ")
+                | ("名詞,固有名詞,組織,*", "バイドゥ", "バイドゥ")
+        )
+    {
+        return None;
+    }
+    let rest = &tokens[i + 1..];
+    if let [.., temperature, topic] = &tokens[..i]
+        && fixed(temperature, &["湯温", "水温", "気温", "温度", "室温"], NOUN)
+        && subject_marker(topic)
+    {
+        let tail = match rest {
+            [copula, ..]
+                if copula.is_known
+                    && matches!(copula.conj_type.as_ref(), "特殊・ダ" | "特殊・デス") =>
+            {
+                1
+            }
+            [ni, reach, ..]
+                if fixed(ni, &["に"], CASE_PARTICLE)
+                    && verb(reach, &["達す", "達する", "なる"]) =>
+            {
+                2
+            }
+            _ => return None,
+        };
+        return Some((i - 2..i + 1 + tail, HUNDRED_DEGREES, 1));
+    }
+    if token.pos.as_ref() == BAIDU[0].2 {
+        return None;
+    }
+    if tokens.get(i..i + 4).is_some_and(baidu_annotation)
+        || matches!(rest, [de, search, suru, ..]
+            if fixed(de, &["で"], CASE_PARTICLE) && fixed(search, &["検索"], SAHEN)
+                && verb(suru, &["する"]))
+    {
+        return Some((i..i + 4, BAIDU, 1));
+    }
+    // 正規化で括弧が読点に変わっても、直前のサービス種別と片仮名の両方がある。
+    let [.., service, left] = &tokens[..i] else {
+        return None;
+    };
+    let [middle, kana, right, ..] = rest else {
+        return None;
+    };
+    (service.is_known_base_form()
+        && service.pos.starts_with("名詞,")
+        && matches!(service.surface.as_ref(), "検索サイト" | "検索エンジン")
+        && [left, middle, right]
+            .iter()
+            .all(|t| fixed(t, &[",", "、"], "記号,読点,*,*"))
+        && company_kana(kana))
+    .then_some((i - 2..i + 4, BAIDU, 1))
+}
+
 fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
     let [token, following @ ..] = &tokens[i..] else {
         return None;
@@ -160,6 +253,7 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         || !matches!(
             token.surface.as_ref(),
             "数合"
+                | "百度"
                 | "二重"
                 | "石か"
                 | "金星"
@@ -188,6 +282,7 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         token.pronunciation.as_ref(),
     );
     match (signature, following) {
+        (("百度", "百度", ..), _) => baidu_frame(tokens, i),
         (("数合", "数合", SURNAME, "スゴウ", "スゴー"), [no, rice, ..])
             if fixed(no, &["の"], GENITIVE) && fixed(rice, &["米", "白米", "玄米"], NOUN) =>
         {
@@ -441,7 +536,8 @@ pub(super) fn apply(
             || protected
                 .iter()
                 .any(|r| r.start < range.end && range.start < r.end)
-            || !context.unquoted(&range)
+            // 表記自体に読みが添えてある場合は、括弧の内側でもその読みを採る。
+            || (!context.unquoted(&range) && !baidu_annotation(words))
         {
             continue;
         }
