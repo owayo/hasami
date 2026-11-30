@@ -143,7 +143,7 @@ const CHARS: &[(char, Anchors)] = &[
     ('八', Anchors::KANJI_DIGIT),
     ('九', Anchors::KANJI_DIGIT),
     ('十', Anchors::KANJI_PLACE),
-    ('百', Anchors::KANJI_PLACE),
+    ('百', Anchors::KANJI_PLACE.union(Anchors::HOMOGRAPH)),
     ('千', Anchors::KANJI_PLACE),
     ('万', Anchors::KANJI_PLACE),
     ('億', Anchors::KANJI_PLACE),
