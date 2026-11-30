@@ -355,3 +355,51 @@ fn distributed_sensory_terms_have_common_noun_readings() {
         }
     }
 }
+
+#[test]
+#[ignore = "配布辞書が必要"]
+fn distributed_common_nouns_follow_their_immediate_context() {
+    let dir = std::env::var("HASAMI_TEST_DICT_DIR")
+        .unwrap_or_else(|_| format!("{}/dict", env!("CARGO_MANIFEST_DIR")));
+    let mut analyzer = Analyzer::load(format!("{dir}/ipadic-neologd-sudachi.hsd")).unwrap();
+    for (text, target, reading, pronunciation) in [
+        ("観客が大勢いる。", "大勢", "オオゼイ", "オーゼイ"),
+        ("大勢の学生が見学した。", "大勢", "オオゼイ", "オーゼイ"),
+        ("大勢で集まった。", "大勢", "オオゼイ", "オーゼイ"),
+        ("賛成が大勢を占めた。", "大勢", "タイセイ", "タイセイ"),
+        ("歴史学の大家が登壇した。", "大家", "タイカ", "タイカ"),
+        ("版画の大家を招いた。", "大家", "タイカ", "タイカ"),
+        ("隣の大家に尋ねる。", "大家", "オオヤ", "オーヤ"),
+        ("心中は穏やかだった。", "心中", "シンチュウ", "シンチュー"),
+        ("心中を察する。", "心中", "シンチュウ", "シンチュー"),
+        ("二人で心中する。", "心中", "シンジュウ", "シンジュー"),
+        ("一月ほど待った。", "一月", "ヒトツキ", "ヒトツキ"),
+        ("一月前に注文した。", "一月", "ヒトツキ", "ヒトツキ"),
+        ("一月号を買った。", "一月", "イチガツ", "イチガツ"),
+        ("一月ほど寒い月はない。", "一月", "イチガツ", "イチガツ"),
+        ("一月前半に調査した。", "一月", "イチガツ", "イチガツ"),
+        ("大勢 の学生が見学した。", "大勢", "タイセイ", "タイセイ"),
+        (
+            "私は、何人もの見学者を案内した。",
+            "何人",
+            "ナンニン",
+            "ナンニン",
+        ),
+        ("次々と何人も入口に並んだ。", "何人", "ナンニン", "ナンニン"),
+    ] {
+        let tokens = analyzer.try_tokenize(text).unwrap();
+        let start = text.find(target).unwrap();
+        let end = start + target.len();
+        let span: Vec<_> = tokens
+            .iter()
+            .filter(|t| start <= t.start && t.end <= end)
+            .collect();
+        let surface: String = span.iter().map(|t| t.surface.as_ref()).collect();
+        let actual_reading: String = span.iter().map(|t| t.reading.as_ref()).collect();
+        let actual_pronunciation: String = span.iter().map(|t| t.pronunciation.as_ref()).collect();
+        assert!(span.iter().all(|token| token.is_known), "{text}");
+        assert_eq!(surface, target, "{text}");
+        assert_eq!(actual_reading, reading, "{text}");
+        assert_eq!(actual_pronunciation, pronunciation, "{text}");
+    }
+}
