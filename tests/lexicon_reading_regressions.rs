@@ -283,3 +283,45 @@ fn distributed_baidu_company_temperature_and_surname() {
     assert_eq!(tokens[0].surface.as_ref(), "百度参り");
     assert_eq!(tokens[0].reading.as_ref(), "ヒャクドマイリ");
 }
+
+#[test]
+#[ignore = "配布辞書が必要"]
+fn distributed_song_title_and_particle_de() {
+    let dir = std::env::var("HASAMI_TEST_DICT_DIR")
+        .unwrap_or_else(|_| format!("{}/dict", env!("CARGO_MANIFEST_DIR")));
+    for name in ["ipadic-neologd", "ipadic-neologd-sudachi"] {
+        let mut analyzer = Analyzer::load(format!("{dir}/{name}.hsd")).unwrap();
+        for text in ["椅子はそのままでよい。", "荷物はそのままで出発した。"]
+        {
+            let tokens = analyzer.try_tokenize(text).unwrap();
+            let start = text.find("そのままで").unwrap();
+            let end = start + "そのままで".len();
+            let target: Vec<_> = tokens
+                .iter()
+                .filter(|t| start <= t.start && t.end <= end)
+                .collect();
+            assert!(target.len() >= 2, "{name}: {text}");
+            let last = target.last().unwrap();
+            assert_eq!(&*last.surface, "で", "{name}: {text}");
+            assert!(
+                last.pos.starts_with("助詞,") || last.pos.starts_with("助動詞,"),
+                "{name}: {text}: {last:?}"
+            );
+            assert_eq!(last.end, end);
+            let pronunciation: String = target.iter().map(|t| t.pronunciation.as_ref()).collect();
+            assert_eq!(pronunciation, "ソノママデ");
+        }
+        for text in ["新曲『そのままで』を聞いた。", "曲名は「そのままで」です。"]
+        {
+            let tokens = analyzer.try_tokenize(text).unwrap();
+            let title = tokens
+                .iter()
+                .find(|t| t.surface.as_ref() == "そのままで")
+                .unwrap();
+            assert!(title.is_known);
+            assert_eq!(&*title.pos, "名詞,固有名詞,一般,*");
+            assert_eq!(&*title.reading, "ソノママデ");
+            assert_eq!(&text[title.start..title.end], "そのままで");
+        }
+    }
+}
