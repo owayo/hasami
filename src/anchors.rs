@@ -148,7 +148,7 @@ const CHARS: &[(char, Anchors)] = &[
     ('万', Anchors::KANJI_PLACE),
     ('億', Anchors::KANJI_PLACE),
     ('兆', Anchors::KANJI_PLACE),
-    ('月', Anchors::MONTH),
+    ('月', Anchors::MONTH.union(Anchors::HOMOGRAPH)),
     ('年', Anchors::YEAR),
     ('日', Anchors::DAY),
     ('段', Anchors::DAN),
@@ -156,6 +156,10 @@ const CHARS: &[(char, Anchors)] = &[
     ('等', Anchors::NADO),
     ('値', Anchors::ATAI),
     ('外', Anchors::HOKA),
+    ('勢', Anchors::HOMOGRAPH),
+    ('家', Anchors::HOMOGRAPH),
+    ('心', Anchors::HOMOGRAPH),
+    ('何', Anchors::HOMOGRAPH),
     ('合', Anchors::HOMOGRAPH),
     ('重', Anchors::HOMOGRAPH),
     ('石', Anchors::HOMOGRAPH),
@@ -322,7 +326,7 @@ mod tests {
         assert_eq!(Anchors::scan("かな").gated(), Anchors::default());
         let mut anchors = Anchors::default();
         anchors.add('月');
-        assert_eq!(anchors.gated(), Anchors::MONTH);
+        assert_eq!(anchors.gated(), Anchors::MONTH.union(Anchors::HOMOGRAPH));
         assert!(!ungated_now());
         assert!(ungated(ungated_now));
         assert!(!ungated_now());

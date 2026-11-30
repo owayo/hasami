@@ -1,5 +1,7 @@
 //! 近接する既知語の品詞と原形で意味が絞れる構文で、同形語の素性を選び直す。
 
+mod common_nouns;
+
 use super::{ContextualReadingContext, Token};
 use crate::anchors::Anchors;
 use crate::{DictError, Dictionary};
@@ -254,6 +256,11 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
             token.surface.as_ref(),
             "数合"
                 | "百度"
+                | "大勢"
+                | "大家"
+                | "心中"
+                | "一月"
+                | "何人"
                 | "二重"
                 | "石か"
                 | "金星"
@@ -282,6 +289,9 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         token.pronunciation.as_ref(),
     );
     match (signature, following) {
+        (("大勢" | "大家" | "心中" | "一月" | "何人", ..), _) => {
+            common_nouns::correction(tokens, i)
+        }
         (("百度", "百度", ..), _) => baidu_frame(tokens, i),
         (("数合", "数合", SURNAME, "スゴウ", "スゴー"), [no, rice, ..])
             if fixed(no, &["の"], GENITIVE) && fixed(rice, &["米", "白米", "玄米"], NOUN) =>
@@ -492,12 +502,14 @@ fn replacements(
     for &spec in specs {
         let candidate = candidate_token(dict, spec, start)?;
         let Some(candidate) = candidate.or_else(|| {
-            // 同形の姓だけが登録されていても、文脈で語義が確定する場合は素性を補う。
+            // 同形の別語義だけが登録されていても、文脈で語義が確定する場合は素性を補う。
             // 応永の読みは裾野市史の年号一覧による。
             // https://www.city.susono.shizuoka.jp/static/shishi/shishi0801-owari.pdf
             let pronunciation = match spec {
                 OEI_ERA => "オーエイ",
                 SPECIES => "ホンシュ",
+                common_nouns::THOUGHTS => "シンチュー",
+                common_nouns::MONTH_SPAN => "ヒトツキ",
                 _ => return None,
             };
             Some(Token {
