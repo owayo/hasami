@@ -3,6 +3,59 @@ use hasami::Analyzer;
 
 #[test]
 #[ignore = "配布辞書が必要"]
+fn distributed_common_noun_forms_in_context() {
+    let dir = std::env::var("HASAMI_TEST_DICT_DIR")
+        .unwrap_or_else(|_| format!("{}/dict", env!("CARGO_MANIFEST_DIR")));
+    for name in ["ipadic-neologd", "ipadic-neologd-sudachi"] {
+        let mut analyzer = Analyzer::load(format!("{dir}/{name}.hsd")).unwrap();
+        for (surface, suffix, pos, reading, pronunciation) in [
+            ("右打ち", "で挑む", "一般", "ミギウチ", "ミギウチ"),
+            ("左打ち", "を試す", "一般", "ヒダリウチ", "ヒダリウチ"),
+            (
+                "胴上げ投手",
+                "に選ばれた",
+                "一般",
+                "ドウアゲトウシュ",
+                "ドーアゲトーシュ",
+            ),
+            (
+                "囲み取材",
+                "を受けた",
+                "サ変接続",
+                "カコミシュザイ",
+                "カコミシュザイ",
+            ),
+            (
+                "期待外れ",
+                "な結果だ",
+                "形容動詞語幹",
+                "キタイハズレ",
+                "キタイハズレ",
+            ),
+            (
+                "期待はずれ",
+                "な結果だ",
+                "形容動詞語幹",
+                "キタイハズレ",
+                "キタイハズレ",
+            ),
+            ("リブランド", "する", "サ変接続", "リブランド", "リブランド"),
+        ] {
+            let text = format!("{surface}{suffix}");
+            let tokens = analyzer.try_tokenize(&text).unwrap();
+            let token = &tokens[0];
+            assert!(token.is_known, "{name}: {text}");
+            assert_eq!(&*token.surface, surface, "{name}: {text}");
+            assert_eq!(&*token.pos, format!("名詞,{pos},*,*"), "{name}: {text}");
+            assert_eq!(&*token.reading, reading, "{name}: {text}");
+            assert_eq!(&*token.pronunciation, pronunciation, "{name}: {text}");
+            assert_eq!(tokens[1].start, surface.len(), "{name}: {text}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "配布辞書が必要"]
 fn distributed_reviewed_lexical_readings() {
     let dir = std::env::var("HASAMI_TEST_DICT_DIR")
         .unwrap_or_else(|_| format!("{}/dict", env!("CARGO_MANIFEST_DIR")));
