@@ -12,6 +12,25 @@ fn distributed_lexical_readings_survive_independent_sentence_contexts() {
         let mut analyzer = Analyzer::load(format!("{dir}/{name}.hsd")).unwrap();
         for (text, surface, reading, pronunciation) in [
             (
+                "記録時刻はUTC表記だ。",
+                "UTC",
+                "ユーティーシー",
+                "ユーティーシー",
+            ),
+            (
+                "購買力をPPPで比較する。",
+                "PPP",
+                "ピーピーピー",
+                "ピーピーピー",
+            ),
+            ("過去形のwasを選ぶ。", "was", "ワズ", "ワズ"),
+            (
+                "大文字のWASを使う。",
+                "WAS",
+                "ワイドエリアサーチ",
+                "ワイドエリアサーチ",
+            ),
+            (
                 "整備士がBMWの車両を点検する。",
                 "BMW",
                 "ビーエムダブリュー",
@@ -76,17 +95,29 @@ fn distributed_lexical_readings_survive_independent_sentence_contexts() {
                 "{name}: {text}: {tokens:?}"
             );
         }
-        // 車名の通常読みを優先しても、正当な作品名の候補を削除しない。
-        assert!(
-            analyzer
-                .dictionary()
-                .lookup("BMW")
-                .unwrap()
-                .iter()
-                .filter(|(end, _)| *end == "BMW".len())
-                .flat_map(|(_, entries)| entries)
-                .any(|entry| entry.reading.as_ref() == "バトルムーンウォーズ")
-        );
+        // 通常の読みが選ばれても、作品名や団体名としての候補は残る。
+        for (surface, reading) in [
+            ("BMW", "バトルムーンウォーズ"),
+            ("UTC", "アンダーザカウンター"),
+            ("PPP", "ペパプ"),
+        ] {
+            assert!(
+                analyzer
+                    .dictionary()
+                    .lookup(surface)
+                    .unwrap()
+                    .iter()
+                    .filter(|(end, _)| *end == surface.len())
+                    .flat_map(|(_, entries)| entries)
+                    .any(|entry| entry.reading.as_ref() == reading),
+                "{name}: {surface} {reading}"
+            );
+        }
+        for surface in ["UTCNow", "PPPLink", "PPPoE", "wasabi"] {
+            let tokens = analyzer.try_tokenize(surface).unwrap();
+            assert_eq!(tokens.len(), 1, "{name}: {tokens:?}");
+            assert_eq!(tokens[0].surface.as_ref(), surface);
+        }
     }
 }
 
