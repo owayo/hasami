@@ -1,4 +1,4 @@
-//! 多くの人数、専門家、心情、期間と判別できる近接語を調べる。
+//! 人数・上下関係・仕分け・専門家・心情・期間を示す近接語を調べる。
 
 use super::{
     CASE_PARTICLE, COUNTER, Candidate, Correction, GENITIVE, NOUN, NUMBER, SAHEN, Token, fixed,
@@ -7,6 +7,8 @@ use super::{
 use std::ops::Range;
 
 const CROWD: Candidate = ("大勢", "大勢", NOUN, "オオゼイ");
+const JUNIOR: Candidate = ("目下", "目下", NOUN, "メシタ");
+const SORTING: Candidate = ("分別", "分別", SAHEN, "ブンベツ");
 const EXPERT: Candidate = ("大家", "大家", NOUN, "タイカ");
 pub(super) const THOUGHTS: Candidate = ("心中", "心中", NOUN, "シンチュウ");
 pub(super) const MONTH_SPAN: Candidate = ("一月", "一月", NOUN, "ヒトツキ");
@@ -18,29 +20,43 @@ fn is_noun(token: &Token, words: &[&str]) -> bool {
         && words.contains(&token.surface.as_ref())
 }
 
+fn crowd_member(token: &Token) -> bool {
+    if token.surface.as_ref() == "人たち" {
+        return token.is_known
+            && token.is_uninflected()
+            && matches!(token.base_form.as_ref(), "人達" | "人たち")
+            && token.pos.as_ref() == NOUN
+            && token.reading.as_ref() == "ヒトタチ";
+    }
+    is_noun(
+        token,
+        &[
+            "人",
+            "人々",
+            "人達",
+            "顧客",
+            "学生",
+            "生徒",
+            "観客",
+            "参加者",
+            "見学者",
+            "コーチ",
+        ],
+    )
+}
+
 fn crowd(tokens: &[Token], i: usize) -> Option<Range<usize>> {
     let rest = &tokens[i + 1..];
     let len = match rest {
-        [no, person, ..]
-            if fixed(no, &["の"], GENITIVE)
-                && is_noun(
-                    person,
-                    &[
-                        "人",
-                        "人々",
-                        "人たち",
-                        "学生",
-                        "生徒",
-                        "観客",
-                        "参加者",
-                        "見学者",
-                        "コーチ",
-                    ],
-                ) =>
-        {
-            3
-        }
+        [no, person, ..] if fixed(no, &["の"], GENITIVE) && crowd_member(person) => 3,
         [action, ..] if verb(action, &["いる", "集う", "集まる", "訪れる"]) => 2,
+        [no, front, de, ..]
+            if fixed(no, &["の"], GENITIVE)
+                && is_noun(front, &["前"])
+                && fixed(de, &["で"], CASE_PARTICLE) =>
+        {
+            4
+        }
         [de, action, ..]
             if fixed(de, &["で"], CASE_PARTICLE)
                 && verb(action, &["見る", "集まる", "話し合う", "出かける"]) =>
@@ -69,6 +85,50 @@ pub(super) fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         after,
     ) {
         ("大勢", "タイセイ", NOUN, _) => Some((crowd(tokens, i)?, &[CROWD], 1)),
+        ("目下", "モッカ", "名詞,副詞可能,*,*", [no, person, from, senior, ..])
+            if fixed(no, &["の"], GENITIVE)
+                && fixed(person, &["人"], NOUN)
+                && fixed(from, &["から"], CASE_PARTICLE)
+                && fixed(senior, &["目上"], NOUN) =>
+        {
+            Some((i..i + 5, &[JUNIOR], 1))
+        }
+        ("目下", "モッカ", "名詞,副詞可能,*,*", _) => {
+            let [.., senior, sep] = before else {
+                return None;
+            };
+            let separator = |t: &Token| {
+                fixed(t, &["・"], "記号,一般,*,*") || fixed(t, &[",", "、"], "記号,読点,*,*")
+            };
+            (fixed(senior, &["目上"], NOUN)
+                && separator(sep)
+                && after
+                    .first()
+                    .is_some_and(|t| separator(t) && t.surface == sep.surface))
+            .then_some((i - 2..i + 2, &[JUNIOR], 1))
+        }
+        ("分別", "フンベツ", SAHEN, _) => {
+            let [.., material, link] = before else {
+                return None;
+            };
+            (is_noun(
+                material,
+                &[
+                    "ごみ",
+                    "ゴミ",
+                    "資源ごみ",
+                    "資源ゴミ",
+                    "紙",
+                    "古紙",
+                    "段ボール",
+                    "レシート",
+                    "空き缶",
+                    "びん",
+                    "ペットボトル",
+                ],
+            ) && (fixed(link, &["の"], GENITIVE) || fixed(link, &["を"], CASE_PARTICLE)))
+            .then_some((i - 2..i + 1, &[SORTING], 1))
+        }
         ("大家", "オオヤ", NOUN, _) => {
             let [.., discipline, no] = before else {
                 return None;

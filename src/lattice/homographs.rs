@@ -257,6 +257,8 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
             "数合"
                 | "百度"
                 | "大勢"
+                | "目下"
+                | "分別"
                 | "大家"
                 | "心中"
                 | "一月"
@@ -289,7 +291,7 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         token.pronunciation.as_ref(),
     );
     match (signature, following) {
-        (("大勢" | "大家" | "心中" | "一月" | "何人", ..), _) => {
+        (("大勢" | "目下" | "分別" | "大家" | "心中" | "一月" | "何人", ..), _) => {
             common_nouns::correction(tokens, i)
         }
         (("百度", "百度", ..), _) => baidu_frame(tokens, i),
