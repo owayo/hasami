@@ -34,7 +34,7 @@ use crate::char_class::{CharType, type_index};
 use crate::hsd::reader::DictView;
 use crate::hsd::trie::Trie;
 use crate::hsd::{DictError, Dictionary};
-use crate::kana::{to_katakana, unvoice, voice};
+use crate::kana::{is_katakana_str, to_katakana, unvoice, voice};
 use std::sync::Arc;
 
 mod hoka;
@@ -227,11 +227,6 @@ fn should_trust_dict_reading(token: &Token) -> bool {
         return false;
     }
     !token.reading.is_empty() || !token.pronunciation.is_empty()
-}
-
-/// 文字列が全てカタカナ（長音記号を含む U+30A0〜U+30FF）かどうか判定する
-fn is_katakana_str(s: &str) -> bool {
-    !s.is_empty() && s.chars().all(|c| ('\u{30A0}'..='\u{30FF}').contains(&c))
 }
 
 /// Viterbi が選んだ品詞を根拠に補正できる辞書の読み。

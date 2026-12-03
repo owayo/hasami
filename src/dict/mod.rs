@@ -15,6 +15,15 @@ pub use builder::*;
 #[cfg(feature = "build")]
 pub use sentence_like::SentenceLikeReason;
 
+/// 漢字か（CJK 統合漢字・拡張 A と「々」）
+///
+/// 辞書の修復で表層形を調べるときに使う。文分割の文字種（〇・〆・互換漢字・拡張 B 以降も漢字とする）とは
+/// 範囲が違い、ここを広げると修復で除くエントリが変わる。
+#[cfg(feature = "build")]
+fn is_kanji(c: char) -> bool {
+    ('\u{4E00}'..='\u{9FFF}').contains(&c) || ('\u{3400}'..='\u{4DBF}').contains(&c) || c == '々'
+}
+
 /// 辞書エントリ（1形態素に対応）
 ///
 /// 活用型・活用形が無い語は `*`（MeCab 形式 CSV と同じ）。空文字列は書き出し時に `*` にそろえる。

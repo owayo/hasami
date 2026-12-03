@@ -1,11 +1,12 @@
 //! 辞書の構築（`build` feature）: MeCab 形式 CSV・matrix.def・char.def・unk.def の読み込み、repair、書き出し
 
 use super::sentence_like::{self, SentenceLikeReason};
-use super::{ConnectionMatrix, DictEntry, UnkEntry};
+use super::{ConnectionMatrix, DictEntry, UnkEntry, is_kanji};
 use crate::analyzer::Analyzer;
 use crate::char_class::{CharClass, CharClassifier};
 use crate::hsd::writer::{self, DictSource};
 use crate::hsd::{DictError, Dictionary, Meta, WriteOptions, WriteStats};
+use crate::kana::is_katakana_str;
 use crate::lattice::Token;
 use std::collections::HashMap;
 use std::io;
@@ -46,11 +47,6 @@ const MECAB_CSV_COLUMNS: usize = 13;
 /// ハッシュタグの語（13 列そろったエントリ）があるので、先頭の文字だけでは判定しない。
 fn is_comment_record(record: &csv::StringRecord) -> bool {
     record.len() < MECAB_CSV_COLUMNS && record.get(0).is_some_and(|f| f.starts_with('#'))
-}
-
-/// 文字列が全てカタカナ（U+30A0〜U+30FF）かどうか判定する
-fn is_katakana_str(s: &str) -> bool {
-    !s.is_empty() && s.chars().all(|c| ('\u{30A0}'..='\u{30FF}').contains(&c))
 }
 
 /// 選択した発音を持つ健全な借用元が助詞・助動詞かを調べる。
@@ -271,11 +267,6 @@ fn is_composable(entry: &DictEntry) -> bool {
         && is_katakana_str(&entry.reading)
         && has_unmarked_long_vowel(&entry.reading)
         && entry.surface.chars().any(is_kanji)
-}
-
-/// 漢字（CJK統合漢字と拡張A、繰り返し記号）かどうか判定する
-fn is_kanji(c: char) -> bool {
-    ('\u{4E00}'..='\u{9FFF}').contains(&c) || ('\u{3400}'..='\u{4DBF}').contains(&c) || c == '々'
 }
 
 /// カタカナ（長音記号を含む）かどうか判定する

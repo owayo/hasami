@@ -9,6 +9,7 @@
 //! 機能語のでたらめな並びに分ける（「ひなた」→ ひな/た、「けんしょう」→ けんしょ/う）ので、語の列が文法に合う
 //! （活用形と付属語の付き方が合う）ときだけ文や句とみなす。規則の選び方は README の「文や句の名詞の削除」。
 
+use super::is_kanji;
 use crate::lattice::Token;
 use crate::sentence::is_sentence_ender;
 
@@ -281,11 +282,6 @@ fn is_hiragana(c: char) -> bool {
 /// ひらがなと長音符だけの語
 fn is_hiragana_word(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| is_hiragana(c) || c == 'ー')
-}
-
-/// 漢字（CJK 統合漢字と拡張 A、々）
-fn is_kanji(c: char) -> bool {
-    ('\u{4E00}'..='\u{9FFF}').contains(&c) || ('\u{3400}'..='\u{4DBF}').contains(&c) || c == '々'
 }
 
 /// 文末の命令形として当てにならない動詞か
