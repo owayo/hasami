@@ -8,6 +8,7 @@ use std::ops::Range;
 
 const CROWD: Candidate = ("大勢", "大勢", NOUN, "オオゼイ");
 const JUNIOR: Candidate = ("目下", "目下", NOUN, "メシタ");
+const UPWARD: Candidate = ("上方", "上方", NOUN, "ジョウホウ");
 const SORTING: Candidate = ("分別", "分別", SAHEN, "ブンベツ");
 const EXPERT: Candidate = ("大家", "大家", NOUN, "タイカ");
 pub(super) const THOUGHTS: Candidate = ("心中", "心中", NOUN, "シンチュウ");
@@ -84,6 +85,9 @@ pub(super) fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         word.pos.as_ref(),
         after,
     ) {
+        ("上方", "カミガタ", NOUN, [motion, ..]) if fixed(motion, &["移動"], SAHEN) => {
+            Some((i..i + 2, &[UPWARD], 1))
+        }
         ("大勢", "タイセイ", NOUN, _) => Some((crowd(tokens, i)?, &[CROWD], 1)),
         ("目下", "モッカ", "名詞,副詞可能,*,*", [no, person, from, senior, ..])
             if fixed(no, &["の"], GENITIVE)
