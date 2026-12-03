@@ -11,6 +11,8 @@ fn distributed_lexical_readings_survive_independent_sentence_contexts() {
     for name in ["ipadic-neologd", "ipadic-neologd-sudachi"] {
         let mut analyzer = Analyzer::load(format!("{dir}/{name}.hsd")).unwrap();
         for (text, surface, reading, pronunciation) in [
+            ("腋窩温を記録した。", "腋窩温", "エキカオン", "エキカオン"),
+            ("舌下温も確かめた。", "舌下温", "ゼッカオン", "ゼッカオン"),
             (
                 "記録時刻はUTC表記だ。",
                 "UTC",
