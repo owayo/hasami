@@ -8,6 +8,9 @@ use std::ops::Range;
 
 const CROWD: Candidate = ("大勢", "大勢", NOUN, "オオゼイ");
 const JUNIOR: Candidate = ("目下", "目下", NOUN, "メシタ");
+pub(super) const NEW_CUSTOMER: Candidate = ("一見", "一見", NOUN, "イチゲン");
+const HUMBLE: Candidate = ("下手", "下手", "名詞,形容動詞語幹,*,*", "シタテ");
+const SHIMOTE: Candidate = ("下手", "下手", NOUN, "シモテ");
 const UPWARD: Candidate = ("上方", "上方", NOUN, "ジョウホウ");
 const SORTING: Candidate = ("分別", "分別", SAHEN, "ブンベツ");
 const EXPERT: Candidate = ("大家", "大家", NOUN, "タイカ");
@@ -85,6 +88,30 @@ pub(super) fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         word.pos.as_ref(),
         after,
     ) {
+        ("一見", "イッケン", "副詞,一般,*,*" | SAHEN, [customer, ..])
+            if fixed(customer, &["客"], NOUN) =>
+        {
+            Some((i..i + 2, &[NEW_CUSTOMER], 1))
+        }
+        ("一見", "イッケン", SAHEN, [no, customer, ..])
+            if fixed(no, &["の"], GENITIVE) && fixed(customer, &["客", "お客"], NOUN) =>
+        {
+            Some((i..i + 3, &[NEW_CUSTOMER], 1))
+        }
+        ("下手", "ヘタ", "名詞,形容動詞語幹,*,*", [ni, action, ..])
+            if fixed(ni, &["に"], "助詞,副詞化,*,*") && verb(action, &["出る"]) =>
+        {
+            if let Some(start) = stage_side_start(before) {
+                Some((start..i + 3, &[SHIMOTE], 1))
+            } else {
+                Some((i..i + 3, &[HUMBLE], 1))
+            }
+        }
+        ("下手", "ヘタ", "名詞,形容動詞語幹,*,*", [from, ..])
+            if fixed(from, &["から"], CASE_PARTICLE) =>
+        {
+            Some((stage_side_start(before)?..i + 2, &[SHIMOTE], 1))
+        }
         ("上方", "カミガタ", NOUN, [motion, ..]) if fixed(motion, &["移動"], SAHEN) => {
             Some((i..i + 2, &[UPWARD], 1))
         }
@@ -188,4 +215,27 @@ pub(super) fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         }
         _ => None,
     }
+}
+
+/// 「舞台の下手」か、舞台を明示して上手から下手への移動を述べる場合の開始位置。
+fn stage_side_start(before: &[Token]) -> Option<usize> {
+    let [prefix @ .., noun, particle] = before else {
+        return None;
+    };
+    if fixed(noun, &["舞台"], NOUN) && fixed(particle, &["の"], GENITIVE) {
+        return Some(prefix.len());
+    }
+    if !is_noun(noun, &["上手"]) || !fixed(particle, &["から"], CASE_PARTICLE) {
+        return None;
+    }
+    let location = match prefix {
+        [rest @ .., topic] if fixed(topic, &["は"], "助詞,係助詞,*,*") => rest,
+        _ => prefix,
+    };
+    let [start @ .., stage, link] = location else {
+        return None;
+    };
+    (fixed(stage, &["舞台"], NOUN)
+        && (fixed(link, &["で"], CASE_PARTICLE) || fixed(link, &["の"], GENITIVE)))
+    .then_some(start.len())
 }

@@ -258,6 +258,8 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
                 | "百度"
                 | "大勢"
                 | "目下"
+                | "一見"
+                | "下手"
                 | "上方"
                 | "分別"
                 | "大家"
@@ -292,9 +294,14 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         token.pronunciation.as_ref(),
     );
     match (signature, following) {
-        (("大勢" | "目下" | "上方" | "分別" | "大家" | "心中" | "一月" | "何人", ..), _) => {
-            common_nouns::correction(tokens, i)
-        }
+        (
+            (
+                "大勢" | "目下" | "一見" | "下手" | "上方" | "分別" | "大家" | "心中" | "一月"
+                | "何人",
+                ..,
+            ),
+            _,
+        ) => common_nouns::correction(tokens, i),
         (("百度", "百度", ..), _) => baidu_frame(tokens, i),
         (("数合", "数合", SURNAME, "スゴウ", "スゴー"), [no, rice, ..])
             if fixed(no, &["の"], GENITIVE) && fixed(rice, &["米", "白米", "玄米"], NOUN) =>
@@ -307,6 +314,20 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
                 && verb(suru, &["する"]) =>
         {
             Some((i..i + 4, DOUBLE, 1))
+        }
+        (("二重", "二重", SURNAME, "フタエ", "フタエ"), [interest, model, ..])
+            if fixed(interest, &["関心"], NOUN) && fixed(model, &["モデル"], NOUN) =>
+        {
+            Some((i..i + 3, DOUBLE, 1))
+        }
+        (("二重", "二重", SURNAME, "フタエ", "フタエ"), [no, sense, particle, predicate, ..])
+            if fixed(no, &["の"], GENITIVE)
+                && fixed(sense, &["意味"], SAHEN)
+                && ((fixed(particle, &["を"], CASE_PARTICLE)
+                    && verb(predicate, &["持つ", "もつ"]))
+                    || (subject_marker(particle) && verb(predicate, &["ある"]))) =>
+        {
+            Some((i..i + 5, DOUBLE, 1))
         }
         (("石か", "石化", SAHEN, "セキカ", "セキカ"), [to, think, ..])
             if fixed(to, &["と"], "助詞,格助詞,引用,*")
@@ -511,6 +532,8 @@ fn replacements(
             let pronunciation = match spec {
                 OEI_ERA => "オーエイ",
                 SPECIES => "ホンシュ",
+                // 初めての客を指す「一見」はイチゲン（小学館『精選版 日本国語大辞典』「一見客」）。
+                common_nouns::NEW_CUSTOMER => "イチゲン",
                 common_nouns::THOUGHTS => "シンチュー",
                 common_nouns::MONTH_SPAN => "ヒトツキ",
                 _ => return None,
