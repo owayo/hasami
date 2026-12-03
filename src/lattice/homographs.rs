@@ -259,6 +259,8 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
                 | "百度"
                 | "大勢"
                 | "目下"
+                | "頭数"
+                | "一言"
                 | "一見"
                 | "下手"
                 | "上方"
@@ -306,6 +308,34 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
             ),
             _,
         ) => common_nouns::correction(tokens, i),
+        (("一言", "一言", SAHEN, "イチゲン", "イチゲン"), [add, ..])
+            if verb(add, &["付け加える"]) =>
+        {
+            Some((i..i + 2, &[("一言", "一言", NOUN, "ヒトコト")], 1))
+        }
+        (("頭数", "頭数", NOUN, "トウスウ", "トースー"), _) => {
+            let [.., people, no] = &tokens[..i] else {
+                return None;
+            };
+            (fixed(no, &["の"], GENITIVE)
+                && fixed(
+                    people,
+                    &[
+                        "人",
+                        "職員",
+                        "社員",
+                        "学生",
+                        "生徒",
+                        "選手",
+                        "乗客",
+                        "参加者",
+                        "作業員",
+                        "隊員",
+                    ],
+                    NOUN,
+                ))
+            .then_some((i - 2..i + 1, &[("頭数", "頭数", NOUN, "アタマカズ")], 1))
+        }
         (("百度", "百度", ..), _) => baidu_frame(tokens, i),
         (("数合", "数合", SURNAME, "スゴウ", "スゴー"), [no, rice, ..])
             if fixed(no, &["の"], GENITIVE) && fixed(rice, &["米", "白米", "玄米"], NOUN) =>
