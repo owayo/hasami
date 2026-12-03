@@ -77,6 +77,88 @@ fn crowd(tokens: &[Token], i: usize) -> Option<Range<usize>> {
     Some(i..i + len)
 }
 
+/// 「ている間に」の期間と「人々の間で広がる」の範囲。引用した集団名の外側だけを書き換える。
+pub(super) fn interval(tokens: &[Token], i: usize) -> Option<Range<usize>> {
+    let before = &tokens[..i];
+    let after = &tokens[i + 1..];
+    match (before, after) {
+        ([.., te, iru], [ni, ..])
+            if fixed(te, &["て", "で"], "助詞,接続助詞,*,*")
+                && iru.is_known
+                && iru.surface.as_ref() == "いる"
+                && iru.base_form.as_ref() == "いる"
+                && iru.pos.as_ref() == "動詞,非自立,*,*"
+                && iru.conj_form.as_ref() == "基本形"
+                && fixed(ni, &["に"], CASE_PARTICLE) =>
+        {
+            Some(i - 2..i + 2)
+        }
+        ([prefix @ .., no], [de, spread, ..])
+            if fixed(no, &["の"], GENITIVE)
+                && fixed(de, &["で"], CASE_PARTICLE)
+                && verb(spread, &["広がる", "広まる"]) =>
+        {
+            let (group, quoted) = match prefix {
+                [.., group, close]
+                    if fixed(close, &["」", "』"], "記号,括弧閉,*,*")
+                        && group.end == close.start
+                        && close.end == no.start =>
+                {
+                    (group, true)
+                }
+                [.., group] => (group, false),
+                [] => return None,
+            };
+            is_noun(
+                group,
+                &[
+                    "人々",
+                    "学生",
+                    "生徒",
+                    "子供",
+                    "子ども",
+                    "若者",
+                    "住民",
+                    "同僚",
+                    "仲間",
+                    "界隈",
+                ],
+            )
+            .then_some(if quoted { i - 1 } else { i - 2 }..i + 3)
+        }
+        _ => None,
+    }
+}
+
+/// 「設問 12 次の例」の番号と「次」を区別する。「二次の方程式」などの次数は保つ。
+fn follows_exercise_number(tokens: &[Token], i: usize) -> bool {
+    let Some((last, rest)) = tokens[..i].split_last() else {
+        return false;
+    };
+    let numeral = |t: &Token| {
+        t.pos.as_ref() == NUMBER
+            && t.surface.chars().all(|c| {
+                c.is_ascii_digit()
+                    || ('０'..='９').contains(&c)
+                    || "〇零一二三四五六七八九十".contains(c)
+            })
+    };
+    if last.end >= tokens[i].start || !numeral(last) {
+        return false;
+    }
+    let mut start = last.start;
+    for t in rest.iter().rev() {
+        if !numeral(t) {
+            return is_noun(t, &["問題", "設問", "問"]);
+        }
+        if t.end != start {
+            return false;
+        }
+        start = t.start;
+    }
+    false
+}
+
 pub(super) fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
     let word = &tokens[i];
     if !word.is_known_base_form() {
@@ -90,6 +172,29 @@ pub(super) fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         word.pos.as_ref(),
         after,
     ) {
+        ("今", "コン", "接頭詞,名詞接続,*,*", [topic, no, ..])
+            if fixed(topic, &["話題"], NOUN) && fixed(no, &["の"], GENITIVE) =>
+        {
+            Some((i..i + 3, &[("今", "今", "名詞,副詞可能,*,*", "イマ")], 1))
+        }
+        ("次", "ジ", COUNTER, [no, following @ ..])
+            if fixed(no, &["の"], GENITIVE) && follows_exercise_number(tokens, i) =>
+        {
+            let length = match following {
+                [item, ..] if is_noun(item, &["例", "図", "説明", "項目", "文", "質問"]) => {
+                    3
+                }
+                [a, to, b, ..]
+                    if a.surface.as_ref() == "A"
+                        && fixed(to, &["と"], "助詞,並立助詞,*,*")
+                        && b.surface.as_ref() == "B" =>
+                {
+                    5
+                }
+                _ => return None,
+            };
+            Some((i..i + length, &[("次", "次", NOUN, "ツギ")], 1))
+        }
         ("何", "ナニ", PRONOUN, [copula, ..])
             if copula.is_known
                 && copula.pos.as_ref() == "助動詞,*,*,*"

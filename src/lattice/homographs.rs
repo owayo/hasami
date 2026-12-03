@@ -266,6 +266,8 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
                 | "心中"
                 | "一月"
                 | "何人"
+                | "今"
+                | "次"
                 | "何"
                 | "二重"
                 | "石か"
@@ -298,7 +300,7 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         (
             (
                 "大勢" | "目下" | "一見" | "下手" | "上方" | "分別" | "大家" | "心中" | "一月"
-                | "何人" | "何",
+                | "何人" | "何" | "今" | "次",
                 ..,
             ),
             _,
@@ -456,6 +458,11 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         }
         (("様", "様", "名詞,接尾,人名,*", "サマ", "サマ"), _) if token.is_uninflected() => {
             architecture_frame(tokens, i).map(|frame| (frame, STYLE, 2))
+        }
+        (("間", "間", NOUN, "マ", "マ"), [particle, ..])
+            if token.is_uninflected() && fixed(particle, &["に", "で"], CASE_PARTICLE) =>
+        {
+            common_nouns::interval(tokens, i).map(|frame| (frame, DURATION, 1))
         }
         (("間", "間", NOUN, "マ", "マ"), [comma, ..])
             if token.is_uninflected() && fixed(comma, &["、", ","], "記号,読点,*,*") =>
