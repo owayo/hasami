@@ -37,6 +37,7 @@ use crate::hsd::{DictError, Dictionary};
 use crate::kana::{is_katakana_str, to_katakana, unvoice, voice};
 use std::sync::Arc;
 
+mod context;
 mod hoka;
 mod homographs;
 mod idiom;
@@ -46,8 +47,7 @@ mod particle;
 mod rank;
 mod seismic;
 
-pub(crate) use math_value::ContextualReadingContext;
-pub(crate) use seismic::quotation_ranges;
+pub(crate) use context::{ContextualReadingContext, quotation_ranges};
 
 /// トークン（形態素解析結果の1単位）
 #[derive(Debug, Clone)]
@@ -90,6 +90,27 @@ impl Token {
     pub(crate) fn is_known_base_form(&self) -> bool {
         self.is_known && self.base_form == self.surface && self.is_uninflected()
     }
+
+    /// 辞書由来の活用しない標準形で、表層形・品詞・読み・発音がすべて指定どおりか
+    ///
+    /// 補正の段が前後の語を素性ごと特定するときに使う。表層形を先に比べ、
+    /// 対象外の語では原形・品詞まで比べない。
+    fn is_fixed(&self, surface: &str, pos: &str, reading: &str, pronunciation: &str) -> bool {
+        self.surface.as_ref() == surface
+            && self.is_known_base_form()
+            && self.pos.as_ref() == pos
+            && self.reading.as_ref() == reading
+            && self.pronunciation.as_ref() == pronunciation
+    }
+}
+
+/// 複数の語から合成するトークンの単語コスト（[`Token::word_cost`] の契約）
+///
+/// 元の語のコストの総和を i16 の範囲へ一度だけ飽和する。途中で飽和させると、
+/// 足す順や区切り方で値が変わる。
+pub(crate) fn combined_word_cost<'a>(tokens: impl IntoIterator<Item = &'a Token>) -> i16 {
+    let sum: i64 = tokens.into_iter().map(|t| i64::from(t.word_cost)).sum();
+    sum.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16
 }
 
 /// アルファベット1文字のカタカナ読みを返す
@@ -1499,6 +1520,37 @@ mod tests {
         }
 
         builder.build().unwrap()
+    }
+
+    #[test]
+    fn combined_word_cost_saturates_the_sum_only_once() {
+        let costs = |costs: &[i16]| -> Vec<Token> {
+            costs
+                .iter()
+                .map(|&word_cost| Token {
+                    surface: "一".into(),
+                    start: 0,
+                    end: 3,
+                    pos: "名詞,数,*,*".into(),
+                    conj_type: "".into(),
+                    conj_form: "".into(),
+                    base_form: "一".into(),
+                    reading: "イチ".into(),
+                    pronunciation: "イチ".into(),
+                    word_cost,
+                    is_known: true,
+                })
+                .collect()
+        };
+        assert_eq!(combined_word_cost(&costs(&[120, -20, 3])), 103);
+        assert_eq!(combined_word_cost(&costs(&[i16::MAX, 1])), i16::MAX);
+        assert_eq!(combined_word_cost(&costs(&[i16::MIN, -1])), i16::MIN);
+        // 1 語ずつ飽和させると MAX + MIN = -1 になる。総和は 32,766 で範囲に収まる
+        assert_eq!(
+            combined_word_cost(&costs(&[i16::MAX, i16::MAX, i16::MIN])),
+            i16::MAX - 1
+        );
+        assert_eq!(combined_word_cost(&costs(&[])), 0);
     }
 
     #[test]

@@ -293,8 +293,7 @@ fn candidate(
         conj_form: Arc::from(""),
         reading: Arc::from("ツイタチ"),
         pronunciation: Arc::from("ツイタチ"),
-        word_cost: (i64::from(number.word_cost) + i64::from(suffix.word_cost))
-            .clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16,
+        word_cost: crate::lattice::combined_word_cost([number, suffix]),
         is_known: false,
     })
 }

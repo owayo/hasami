@@ -716,17 +716,7 @@ fn native_day(tokens: &[Token], start: usize, end: usize) -> Option<(&'static st
         {
             return None;
         }
-        let identifier = |t: &Token| {
-            t.surface
-                .chars()
-                .any(|c| c.is_ascii_alphabetic() || matches!(c, 'Ａ'..='Ｚ' | 'ａ'..='ｚ' | '_'))
-        };
-        let left = start.checked_sub(1).and_then(|i| tokens.get(i));
-        let right = tokens.get(end + 1);
-        if left
-            .is_some_and(|t| t.end == run[0].start && (identifier(t) || t.surface.as_ref() == "第"))
-            || right.is_some_and(|t| tokens[end].end == t.start && identifier(t))
-        {
+        if adjacent_identifier_or_ordinal(tokens, start, end) {
             return None;
         }
         return Some(("ハツ", "ハツ"));
@@ -766,21 +756,28 @@ fn native_day_span(
     end: usize,
 ) -> Option<(&'static str, &'static str)> {
     // 日間は新しい系列なので、既存の日の一桁読みより保守的に識別子と序数を保護する。
+    if adjacent_identifier_or_ordinal(tokens, start, end) {
+        return None;
+    }
+    native_day(tokens, start, end)
+}
+
+/// 数詞列の直前の語が隣接する識別子か「第」か、助数詞の直後の語が隣接する識別子か
+///
+/// `start` は数詞列の先頭、`counter` は助数詞（日・日間）の位置。識別子は英字（ASCII・全角）か
+/// ASCII の `_` を含む語。型番・変数名・序数の一部を、暦日や日数の和語の読みにしない。
+fn adjacent_identifier_or_ordinal(tokens: &[Token], start: usize, counter: usize) -> bool {
     let identifier = |t: &Token| {
         t.surface
             .chars()
             .any(|c| c.is_ascii_alphabetic() || matches!(c, 'Ａ'..='Ｚ' | 'ａ'..='ｚ' | '_'))
     };
-    if start.checked_sub(1).is_some_and(|i| {
+    start.checked_sub(1).is_some_and(|i| {
         tokens[i].end == tokens[start].start
             && (identifier(&tokens[i]) || tokens[i].surface.as_ref() == "第")
     }) || tokens
-        .get(end + 1)
-        .is_some_and(|t| tokens[end].end == t.start && identifier(t))
-    {
-        return None;
-    }
-    native_day(tokens, start, end)
+        .get(counter + 1)
+        .is_some_and(|t| tokens[counter].end == t.start && identifier(t))
 }
 
 fn ten_minutes(tokens: &mut [Token], i: usize) {

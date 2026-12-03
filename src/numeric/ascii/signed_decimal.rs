@@ -160,11 +160,7 @@ fn compose(input: &str, offset: usize, tokens: &[Token], range: &Range<usize>) -
         conj_form: Arc::from(""),
         reading: Arc::from(format!("マイナス{reading}")),
         pronunciation: Arc::from(format!("マイナス{pronunciation}")),
-        word_cost: tokens
-            .iter()
-            .map(|t| i64::from(t.word_cost))
-            .sum::<i64>()
-            .clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16,
+        word_cost: crate::lattice::combined_word_cost(tokens),
         is_known: false,
     })
 }

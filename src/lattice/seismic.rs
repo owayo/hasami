@@ -4,16 +4,6 @@
 use super::{ContextualReadingContext, Token};
 use std::{ops::Range, sync::Arc};
 
-fn fixed(t: &Token, surface: &str, pos: &str, speech: (&str, &str)) -> bool {
-    t.is_known
-        && t.surface.as_ref() == surface
-        && t.base_form == t.surface
-        && t.pos.as_ref() == pos
-        && t.reading.as_ref() == speech.0
-        && t.pronunciation.as_ref() == speech.1
-        && t.is_uninflected()
-}
-
 fn inflected(
     t: &Token,
     surface: &str,
@@ -77,68 +67,14 @@ fn left_boundary(tokens: &[Token], start: usize, input: &str, origin: usize) -> 
     if start > 0 {
         let t = &tokens[start - 1];
         return punctuation(t)
-            || fixed(t, "は", "助詞,係助詞,*,*", ("ハ", "ワ"))
-            || fixed(t, "も", "助詞,係助詞,*,*", ("モ", "モ"))
-            || fixed(t, "で", "助詞,格助詞,一般,*", ("デ", "デ"));
+            || t.is_fixed("は", "助詞,係助詞,*,*", "ハ", "ワ")
+            || t.is_fixed("も", "助詞,係助詞,*,*", "モ", "モ")
+            || t.is_fixed("で", "助詞,格助詞,一般,*", "デ", "デ");
     }
     prefix
         .chars()
         .next_back()
         .is_none_or(|c| c.is_whitespace() || matches!(c, '。' | '、' | '！' | '？' | '!' | '?'))
-}
-
-/// 外側の範囲だけを保持し、未閉鎖の引用は末尾まで保護する。
-pub(crate) fn quotation_ranges(input: &str) -> Vec<Range<usize>> {
-    let mut ranges = Vec::new();
-    let mut stack = Vec::new();
-    let mut start = 0;
-    let mut escaped = false;
-    let mut previous = None;
-    let mut chars = input.char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
-        let before = previous;
-        previous = Some(c);
-        if c == '\\' {
-            escaped = !escaped;
-            continue;
-        }
-        let escaped_quote = escaped && !stack.is_empty() && matches!(c, '\'' | '"' | '`');
-        escaped = false;
-        if escaped_quote {
-            continue;
-        }
-        if c == '\''
-            && before.is_some_and(|c: char| c.is_ascii_alphanumeric())
-            && chars.peek().is_some_and(|(_, c)| c.is_ascii_alphanumeric())
-        {
-            continue;
-        }
-        if stack
-            .last()
-            .is_some_and(|&close| close == c || close == '〟' && c == '〞')
-        {
-            stack.pop();
-            if stack.is_empty() {
-                ranges.push(start..i + c.len_utf8());
-            }
-            continue;
-        }
-        let close = if matches!(c, '\'' | '"' | '`') {
-            Some(c)
-        } else {
-            crate::sentence::closing_bracket(c)
-        };
-        if let Some(close) = close {
-            if stack.is_empty() {
-                start = i;
-            }
-            stack.push(close);
-        }
-    }
-    if !stack.is_empty() {
-        ranges.push(start..input.len());
-    }
-    ranges
 }
 
 pub(super) fn apply(
@@ -150,23 +86,14 @@ pub(super) fn apply(
     let Some(phrase) = tokens.get(i..i + 5) else {
         return false;
     };
-    if !fixed(
-        &phrase[0],
+    if !phrase[0].is_fixed(
         "震度7",
         "名詞,固有名詞,一般,*",
-        ("シンドセブン", "シンドセブン"),
-    ) || !fixed(&phrase[1], "を", "助詞,格助詞,一般,*", ("ヲ", "ヲ"))
-        || !(fixed(
-            &phrase[2],
-            "観測",
-            "名詞,サ変接続,*,*",
-            ("カンソク", "カンソク"),
-        ) || fixed(
-            &phrase[2],
-            "記録",
-            "名詞,サ変接続,*,*",
-            ("キロク", "キロク"),
-        ))
+        "シンドセブン",
+        "シンドセブン",
+    ) || !phrase[1].is_fixed("を", "助詞,格助詞,一般,*", "ヲ", "ヲ")
+        || !(phrase[2].is_fixed("観測", "名詞,サ変接続,*,*", "カンソク", "カンソク")
+            || phrase[2].is_fixed("記録", "名詞,サ変接続,*,*", "キロク", "キロク"))
         || !inflected(
             &phrase[3],
             "し",
@@ -187,13 +114,8 @@ pub(super) fn apply(
     {
         return false;
     }
-    let start = if i > 0
-        && fixed(
-            &tokens[i - 1],
-            "最大",
-            "名詞,一般,*,*",
-            ("サイダイ", "サイダイ"),
-        ) {
+    let start = if i > 0 && tokens[i - 1].is_fixed("最大", "名詞,一般,*,*", "サイダイ", "サイダイ")
+    {
         i - 1
     } else {
         i

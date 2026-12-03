@@ -915,10 +915,7 @@ pub(crate) fn apply(
             }
         } else {
             let (reading, pronunciation) = readings(raw, candidate.parsed.unwrap());
-            let cost: i64 = out[start..limit]
-                .iter()
-                .map(|t| i64::from(t.word_cost))
-                .sum();
+            let word_cost = crate::lattice::combined_word_cost(&out[start..limit]);
             let surface: Arc<str> = Arc::from(raw);
             out[write] = Token {
                 base_form: Arc::clone(&surface),
@@ -930,7 +927,7 @@ pub(crate) fn apply(
                 conj_form: Arc::from(""),
                 reading: Arc::from(reading),
                 pronunciation: Arc::from(pronunciation),
-                word_cost: cost.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16,
+                word_cost,
                 is_known: false,
             };
         }
@@ -1048,7 +1045,7 @@ fn apply_negative_decimals(
             && let Some(number) = parse(raw).filter(|number| number.dot.is_some())
         {
             let (reading, pronunciation) = readings(raw, number);
-            let cost: i64 = body.iter().map(|token| i64::from(token.word_cost)).sum();
+            let word_cost = crate::lattice::combined_word_cost(body);
             let surface: Arc<str> = Arc::from(raw);
             Some(Token {
                 surface: Arc::clone(&surface),
@@ -1060,7 +1057,7 @@ fn apply_negative_decimals(
                 conj_form: Arc::from(""),
                 reading: Arc::from(reading),
                 pronunciation: Arc::from(pronunciation),
-                word_cost: cost.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16,
+                word_cost,
                 is_known: false,
             })
         } else {

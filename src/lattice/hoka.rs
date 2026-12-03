@@ -14,14 +14,6 @@ pub(super) fn may_apply(anchors: Anchors) -> bool {
     anchors.intersects(Anchors::HOKA)
 }
 
-fn fixed(t: &Token, surface: &str, pos: &str, reading: &str, pronunciation: &str) -> bool {
-    t.is_known_base_form()
-        && t.surface.as_ref() == surface
-        && t.pos.as_ref() == pos
-        && t.reading.as_ref() == reading
-        && t.pronunciation.as_ref() == pronunciation
-}
-
 fn person(t: &Token) -> bool {
     t.is_known_base_form()
         && matches!(
@@ -40,7 +32,7 @@ fn title(t: &Token) -> bool {
         ("社長", "シャチョウ", "シャチョー"),
     ]
     .iter()
-    .any(|&(s, r, p)| fixed(t, s, "名詞,一般,*,*", r, p))
+    .any(|&(s, r, p)| t.is_fixed(s, "名詞,一般,*,*", r, p))
 }
 
 fn head_start(tokens: &[Token], outside: usize) -> Option<usize> {
@@ -54,7 +46,7 @@ fn head_start(tokens: &[Token], outside: usize) -> Option<usize> {
         ("くん", "クン"),
     ]
     .iter()
-    .any(|&(s, r)| fixed(&tokens[i], s, "名詞,接尾,人名,*", r, r))
+    .any(|&(s, r)| tokens[i].is_fixed(s, "名詞,接尾,人名,*", r, r))
     {
         i = i.checked_sub(1)?;
     }
@@ -87,8 +79,8 @@ fn count_end(tokens: &[Token], start: usize) -> Option<usize> {
         return None;
     }
     let counter = tokens.get(end)?;
-    (fixed(counter, "名", "名詞,接尾,助数詞,*", "メイ", "メイ")
-        || fixed(counter, "人", "名詞,接尾,助数詞,*", "ニン", "ニン"))
+    (counter.is_fixed("名", "名詞,接尾,助数詞,*", "メイ", "メイ")
+        || counter.is_fixed("人", "名詞,接尾,助数詞,*", "ニン", "ニン"))
     .then_some(end)
 }
 
@@ -143,7 +135,7 @@ pub(super) fn apply(
 ) {
     let (input, origin) = context.source();
     for i in 1..tokens.len() {
-        if !fixed(&tokens[i], "外", "名詞,接尾,一般,*", "ガイ", "ガイ") {
+        if !tokens[i].is_fixed("外", "名詞,接尾,一般,*", "ガイ", "ガイ") {
             continue;
         }
         let Some(start) = head_start(tokens, i) else {

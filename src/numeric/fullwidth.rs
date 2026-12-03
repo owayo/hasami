@@ -259,10 +259,7 @@ pub(super) fn apply(
                 )
             {
                 let (reading, pronunciation) = ascii::integer_readings(number);
-                let cost: i64 = out[start..read]
-                    .iter()
-                    .map(|t| i64::from(t.word_cost))
-                    .sum();
+                let word_cost = crate::lattice::combined_word_cost(&out[start..read]);
                 let surface: Arc<str> = Arc::from(raw);
                 out[write] = Token {
                     base_form: Arc::clone(&surface),
@@ -274,7 +271,7 @@ pub(super) fn apply(
                     conj_form: Arc::from(""),
                     reading: Arc::from(reading),
                     pronunciation: Arc::from(pronunciation),
-                    word_cost: cost.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16,
+                    word_cost,
                     is_known: false,
                 };
                 write += 1;

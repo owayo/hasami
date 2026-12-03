@@ -20,23 +20,9 @@ pub(super) fn may_apply(anchors: Anchors) -> bool {
     anchors.intersects(Anchors::NADO)
 }
 
+/// 読みと発音が同じ固定語か
 fn fixed(t: &Token, surface: &str, pos: &str, reading: &str) -> bool {
-    fixed_with_pronunciation(t, surface, pos, reading, reading)
-}
-fn fixed_with_pronunciation(
-    t: &Token,
-    surface: &str,
-    pos: &str,
-    reading: &str,
-    pronunciation: &str,
-) -> bool {
-    t.is_known
-        && &*t.surface == surface
-        && &*t.base_form == surface
-        && &*t.pos == pos
-        && &*t.reading == reading
-        && &*t.pronunciation == pronunciation
-        && t.is_uninflected()
+    t.is_fixed(surface, pos, reading, reading)
 }
 fn object_case(t: &Token) -> bool {
     fixed(t, "を", "助詞,格助詞,一般,*", "ヲ")
@@ -47,7 +33,7 @@ fn object_case(t: &Token) -> bool {
         ]
         .iter()
         .any(|&(surface, reading, pronunciation)| {
-            fixed_with_pronunciation(t, surface, "助詞,格助詞,連語,*", reading, pronunciation)
+            t.is_fixed(surface, "助詞,格助詞,連語,*", reading, pronunciation)
         })
 }
 fn finite(t: &Token) -> bool {

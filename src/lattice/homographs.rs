@@ -252,6 +252,9 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
     let [token, following @ ..] = &tokens[i..] else {
         return None;
     };
+    // 対象の表層形で先に絞る（一覧は下の match の各腕の表層形と同じ）。match は表層形・原形・品詞・
+    // 読み・発音の組で照合するので、外すと錨のあるチャンクの大半の語で費用が増え、この段が 1.5〜1.9 倍
+    // 遅くなった（2026-12 の計測）。腕を足すときはここにも足す（足し忘れるとその規則は働かない）。
     if !token.is_known
         || !matches!(
             token.surface.as_ref(),

@@ -375,10 +375,7 @@ pub(crate) fn coalesce_units(
         }) {
             continue;
         }
-        let cost: i64 = out[start..limit]
-            .iter()
-            .map(|t| i64::from(t.word_cost))
-            .sum();
+        let word_cost = crate::lattice::combined_word_cost(&out[start..limit]);
         let surface: Arc<str> = Arc::from(&input[frame.number.end - offset..frame.end - offset]);
         out[write] = Token {
             surface: Arc::clone(&surface),
@@ -392,7 +389,7 @@ pub(crate) fn coalesce_units(
             pronunciation: Arc::from(
                 area.map_or(frame.reading, |(_, pronunciation)| pronunciation),
             ),
-            word_cost: cost.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16,
+            word_cost,
             is_known: false,
         };
         write += 1;

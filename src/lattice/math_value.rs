@@ -10,7 +10,7 @@
 //! 引用符は語義や固有名詞の根拠にしない。構文の外側の引用境界は認めるが、
 //! 内部の引用符や空白を取り除いて離れた語を構文へ結び直さない。
 
-use super::Token;
+use super::{ContextualReadingContext, Token};
 use crate::anchors::Anchors;
 use std::{ops::Range, sync::Arc};
 
@@ -19,106 +19,8 @@ pub(super) fn may_apply(anchors: Anchors) -> bool {
     anchors.intersects(Anchors::ATAI)
 }
 
-/// 一度の解析の元入力と、その入力に対応する絶対バイト位置。
-/// 全文解析・文別解析では元全文とorigin=0、独立Workspaceではその一入力とoffset。
-/// 引用の範囲は必要になったときだけ全文から一度索引を作り、別の解析には持ち越さない。
-#[derive(Default)]
-pub(crate) struct ContextualReadingContext<'a> {
-    input: &'a str,
-    origin: usize,
-    spans: Option<&'a mut Vec<crate::ContextualReadingSpan>>,
-    pub(super) quote_ranges: Option<Vec<Range<usize>>>,
-}
-
-impl<'a> ContextualReadingContext<'a> {
-    pub(crate) fn new(
-        input: &'a str,
-        origin: usize,
-        spans: Option<&'a mut Vec<crate::ContextualReadingSpan>>,
-    ) -> Self {
-        Self {
-            input,
-            origin,
-            spans,
-            quote_ranges: None,
-        }
-    }
-
-    pub(crate) fn source(&self) -> (&'a str, usize) {
-        (self.input, self.origin)
-    }
-
-    pub(crate) fn unquoted(&mut self, range: &Range<usize>) -> bool {
-        let Some((start, end)) = range
-            .start
-            .checked_sub(self.origin)
-            .zip(range.end.checked_sub(self.origin))
-        else {
-            return false;
-        };
-        if self.input.get(start..end).is_none() {
-            return false;
-        }
-        let ranges = self
-            .quote_ranges
-            .get_or_insert_with(|| super::quotation_ranges(self.input));
-        let index = ranges.partition_point(|r| r.end <= start);
-        !ranges
-            .get(index)
-            .is_some_and(|r| r.start < end && start < r.end)
-    }
-
-    pub(crate) fn record(&mut self, token: &Token) {
-        if let Some(spans) = self.spans.as_deref_mut() {
-            let span = crate::ContextualReadingSpan {
-                start: token.start,
-                end: token.end,
-                pronunciation: token.pronunciation.to_string(),
-            };
-            spans.push(span);
-        }
-    }
-
-    pub(super) fn identifier_boundary(&self, absolute_start: usize) -> bool {
-        let Some(relative_start) = absolute_start.checked_sub(self.origin) else {
-            return false;
-        };
-        let Some(prefix) = self.input.get(..relative_start) else {
-            return false;
-        };
-        let fold = |c: char| {
-            if ('！'..='～').contains(&c) {
-                char::from_u32(c as u32 - 0xfee0).unwrap()
-            } else {
-                c
-            }
-        };
-        // 直結するID区切りの列と、その左の一文字だけを見る。
-        // 和文句点・空白・引用を越えず、入力先頭までの走査もしない。
-        let mut separator = false;
-        for c in prefix.chars().rev().map(fold) {
-            if matches!(c, '-' | '.' | '/' | ':' | '_') {
-                separator = true;
-            } else {
-                return separator && c.is_ascii_alphanumeric();
-            }
-        }
-        false
-    }
-}
-
-fn fixed(t: &Token, surface: &str, pos: &str, reading: &str, pronunciation: &str) -> bool {
-    t.is_known
-        && t.surface.as_ref() == surface
-        && t.base_form.as_ref() == surface
-        && t.pos.as_ref() == pos
-        && t.reading.as_ref() == reading
-        && t.pronunciation.as_ref() == pronunciation
-        && t.is_uninflected()
-}
-
 fn ordinary_value(t: &Token) -> bool {
-    fixed(t, "値", "名詞,一般,*,*", "ネ", "ネ")
+    t.is_fixed("値", "名詞,一般,*,*", "ネ", "ネ")
 }
 
 fn left_boundary(tokens: &[Token], start: usize) -> bool {
@@ -184,7 +86,7 @@ fn function_predicate(tokens: &[Token], i: usize) -> bool {
         return false;
     };
     let verb = &pair[1];
-    fixed(&pair[0], "を", "助詞,格助詞,一般,*", "ヲ", "ヲ")
+    pair[0].is_fixed("を", "助詞,格助詞,一般,*", "ヲ", "ヲ")
         && verb.is_known
         && verb.surface.as_ref() == "求める"
         && verb.base_form.as_ref() == "求める"
@@ -226,12 +128,12 @@ fn mathematical_head(t: &Token) -> bool {
         "座標" => ("ザヒョウ", "ザヒョー"),
         _ => return false,
     };
-    fixed(t, &t.surface, "名詞,一般,*,*", reading, pronunciation)
+    t.is_fixed(&t.surface, "名詞,一般,*,*", reading, pronunciation)
 }
 
 fn frame_start(tokens: &[Token], i: usize) -> Option<usize> {
     if i >= 2
-        && fixed(&tokens[i - 1], "の", "助詞,連体化,*,*", "ノ", "ノ")
+        && tokens[i - 1].is_fixed("の", "助詞,連体化,*,*", "ノ", "ノ")
         && mathematical_head(&tokens[i - 2])
     {
         let mut start = i - 2;
@@ -239,14 +141,8 @@ fn frame_start(tokens: &[Token], i: usize) -> Option<usize> {
         // それ以外の前接名詞や次元表記へ、名詞境界を一括して緩めない。
         if tokens[start].surface.as_ref() == "座標"
             && start >= 2
-            && fixed(&tokens[start - 2], "三", "名詞,数,*,*", "サン", "サン")
-            && fixed(
-                &tokens[start - 1],
-                "次元",
-                "名詞,接尾,助数詞,*",
-                "ジゲン",
-                "ジゲン",
-            )
+            && tokens[start - 2].is_fixed("三", "名詞,数,*,*", "サン", "サン")
+            && tokens[start - 1].is_fixed("次元", "名詞,接尾,助数詞,*", "ジゲン", "ジゲン")
         {
             start -= 2;
         }
@@ -254,56 +150,26 @@ fn frame_start(tokens: &[Token], i: usize) -> Option<usize> {
     }
     if i >= 3
         && suru_past(&tokens[i - 2], &tokens[i - 1])
-        && fixed(
-            &tokens[i - 3],
-            "積分",
-            "名詞,サ変接続,*,*",
-            "セキブン",
-            "セキブン",
-        )
+        && tokens[i - 3].is_fixed("積分", "名詞,サ変接続,*,*", "セキブン", "セキブン")
     {
         return Some(i - 3);
     }
     if i >= 5
         && suru_past(&tokens[i - 2], &tokens[i - 1])
-        && fixed(
-            &tokens[i - 3],
-            "計算",
-            "名詞,サ変接続,*,*",
-            "ケイサン",
-            "ケイサン",
-        )
-        && fixed(
-            &tokens[i - 4],
-            "として",
-            "助詞,格助詞,連語,*",
-            "トシテ",
-            "トシテ",
-        )
-        && fixed(
-            &tokens[i - 5],
-            "極限",
-            "名詞,一般,*,*",
-            "キョクゲン",
-            "キョクゲン",
-        )
+        && tokens[i - 3].is_fixed("計算", "名詞,サ変接続,*,*", "ケイサン", "ケイサン")
+        && tokens[i - 4].is_fixed("として", "助詞,格助詞,連語,*", "トシテ", "トシテ")
+        && tokens[i - 5].is_fixed("極限", "名詞,一般,*,*", "キョクゲン", "キョクゲン")
     {
         let mut start = i - 5;
         if start > 0
-            && fixed(
-                &tokens[start - 1],
-                "対称",
-                "名詞,一般,*,*",
-                "タイショウ",
-                "タイショー",
-            )
+            && tokens[start - 1].is_fixed("対称", "名詞,一般,*,*", "タイショウ", "タイショー")
         {
             start -= 1;
         }
         return Some(start);
     }
     if i >= 5
-        && fixed(&tokens[i - 1], "の", "助詞,連体化,*,*", "ノ", "ノ")
+        && tokens[i - 1].is_fixed("の", "助詞,連体化,*,*", "ノ", "ノ")
         && parenthesis(&tokens[i - 2], ")")
         && integer_argument(&tokens[i - 3])
         && parenthesis(&tokens[i - 4], "(")
@@ -332,14 +198,8 @@ fn frame_start(tokens: &[Token], i: usize) -> Option<usize> {
             && possible.conj_form.as_ref() == "基本形"
             && possible.reading.as_ref() == "ウル"
             && possible.pronunciation.as_ref() == "ウル"
-            && fixed(
-                &tokens[i - 2],
-                "最大",
-                "名詞,一般,*,*",
-                "サイダイ",
-                "サイダイ",
-            )
-            && fixed(&tokens[i - 1], "の", "助詞,連体化,*,*", "ノ", "ノ")
+            && tokens[i - 2].is_fixed("最大", "名詞,一般,*,*", "サイダイ", "サイダイ")
+            && tokens[i - 1].is_fixed("の", "助詞,連体化,*,*", "ノ", "ノ")
         {
             return Some(i - 4);
         }
@@ -381,15 +241,9 @@ fn configuration_frame(tokens: &[Token], i: usize) -> Option<(usize, usize)> {
         return None;
     }
     (configuration_head(&tokens[i - 2])
-        && fixed(&tokens[i - 1], "の", "助詞,連体化,*,*", "ノ", "ノ")
-        && fixed(&tokens[i + 1], "を", "助詞,格助詞,一般,*", "ヲ", "ヲ")
-        && fixed(
-            &tokens[i + 2],
-            "設定",
-            "名詞,サ変接続,*,*",
-            "セッテイ",
-            "セッテイ",
-        )
+        && tokens[i - 1].is_fixed("の", "助詞,連体化,*,*", "ノ", "ノ")
+        && tokens[i + 1].is_fixed("を", "助詞,格助詞,一般,*", "ヲ", "ヲ")
+        && tokens[i + 2].is_fixed("設定", "名詞,サ変接続,*,*", "セッテイ", "セッテイ")
         && standard_suru(&tokens[i + 3]))
     .then_some((i - 2, i + 3))
 }
@@ -398,16 +252,10 @@ fn difference_frame(tokens: &[Token], i: usize) -> Option<(usize, usize)> {
     if i < 2 || i + 3 >= tokens.len() {
         return None;
     }
-    (fixed(&tokens[i - 2], "差分", "名詞,一般,*,*", "サブン", "サブン")
-        && fixed(&tokens[i - 1], "の", "助詞,連体化,*,*", "ノ", "ノ")
-        && fixed(&tokens[i + 1], "を", "助詞,格助詞,一般,*", "ヲ", "ヲ")
-        && fixed(
-            &tokens[i + 2],
-            "算出",
-            "名詞,サ変接続,*,*",
-            "サンシュツ",
-            "サンシュツ",
-        )
+    (tokens[i - 2].is_fixed("差分", "名詞,一般,*,*", "サブン", "サブン")
+        && tokens[i - 1].is_fixed("の", "助詞,連体化,*,*", "ノ", "ノ")
+        && tokens[i + 1].is_fixed("を", "助詞,格助詞,一般,*", "ヲ", "ヲ")
+        && tokens[i + 2].is_fixed("算出", "名詞,サ変接続,*,*", "サンシュツ", "サンシュツ")
         && standard_suru(&tokens[i + 3]))
     .then_some((i - 2, i + 3))
 }
@@ -417,10 +265,10 @@ fn expression_return_frame(tokens: &[Token], i: usize) -> Option<(usize, usize)>
         return None;
     }
     let verb = &tokens[i + 2];
-    (fixed(&tokens[i - 3], "式", "名詞,一般,*,*", "シキ", "シキ")
-        && fixed(&tokens[i - 2], "自体", "名詞,一般,*,*", "ジタイ", "ジタイ")
-        && fixed(&tokens[i - 1], "が", "助詞,格助詞,一般,*", "ガ", "ガ")
-        && fixed(&tokens[i + 1], "を", "助詞,格助詞,一般,*", "ヲ", "ヲ")
+    (tokens[i - 3].is_fixed("式", "名詞,一般,*,*", "シキ", "シキ")
+        && tokens[i - 2].is_fixed("自体", "名詞,一般,*,*", "ジタイ", "ジタイ")
+        && tokens[i - 1].is_fixed("が", "助詞,格助詞,一般,*", "ガ", "ガ")
+        && tokens[i + 1].is_fixed("を", "助詞,格助詞,一般,*", "ヲ", "ヲ")
         && verb.is_known
         && verb.surface.as_ref() == "返す"
         && verb.base_form.as_ref() == "返す"
@@ -439,14 +287,9 @@ fn frequent_value_frame(tokens: &[Token], i: usize) -> Option<(usize, usize)> {
     let high = &tokens[i - 1];
     let copula = &tokens[i + 1];
     // 価格の「高い値」ではなく、最上級の頻度と標準の述語まで認定する。
-    (fixed(
-        &tokens[i - 4],
-        "最も",
-        "副詞,一般,*,*",
-        "モットモ",
-        "モットモ",
-    ) && fixed(&tokens[i - 3], "頻度", "名詞,一般,*,*", "ヒンド", "ヒンド")
-        && fixed(&tokens[i - 2], "が", "助詞,格助詞,一般,*", "ガ", "ガ")
+    (tokens[i - 4].is_fixed("最も", "副詞,一般,*,*", "モットモ", "モットモ")
+        && tokens[i - 3].is_fixed("頻度", "名詞,一般,*,*", "ヒンド", "ヒンド")
+        && tokens[i - 2].is_fixed("が", "助詞,格助詞,一般,*", "ガ", "ガ")
         && high.is_known
         && high.surface.as_ref() == "高い"
         && high.base_form.as_ref() == "高い"

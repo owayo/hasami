@@ -260,12 +260,7 @@ pub(crate) fn apply(
                     conj_form: Arc::from(""),
                     reading: Arc::from(""),
                     pronunciation: Arc::from(""),
-                    word_cost: out[read..end]
-                        .iter()
-                        .map(|t| i64::from(t.word_cost))
-                        .sum::<i64>()
-                        .clamp(i64::from(i16::MIN), i64::from(i16::MAX))
-                        as i16,
+                    word_cost: crate::lattice::combined_word_cost(&out[read..end]),
                     is_known: false,
                 }
             };

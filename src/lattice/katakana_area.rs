@@ -206,8 +206,7 @@ fn rewrite(
         base_form: Arc::from("平方メートル"),
         reading: Arc::from("ヘイホウメートル"),
         pronunciation: Arc::from("ヘイホーメートル"),
-        word_cost: (i64::from(frame[3].word_cost) + i64::from(frame[4].word_cost))
-            .clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16,
+        word_cost: super::combined_word_cost(&frame[3..=4]),
         is_known: false,
     };
     Ok(Some((number, unit)))
