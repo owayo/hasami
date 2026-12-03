@@ -158,6 +158,8 @@ const CHARS: &[(char, Anchors)] = &[
     ('外', Anchors::HOKA),
     ('勢', Anchors::HOMOGRAPH),
     ('目', Anchors::HOMOGRAPH),
+    ('頭', Anchors::HOMOGRAPH),
+    ('付', Anchors::HOMOGRAPH),
     ('客', Anchors::HOMOGRAPH),
     ('手', Anchors::HOMOGRAPH),
     ('家', Anchors::HOMOGRAPH),
