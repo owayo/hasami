@@ -6,6 +6,8 @@ use super::{
 };
 use std::ops::Range;
 
+const PRONOUN: &str = "名詞,代名詞,一般,*";
+const WHAT: Candidate = ("何", "何", PRONOUN, "ナン");
 const CROWD: Candidate = ("大勢", "大勢", NOUN, "オオゼイ");
 const JUNIOR: Candidate = ("目下", "目下", NOUN, "メシタ");
 pub(super) const NEW_CUSTOMER: Candidate = ("一見", "一見", NOUN, "イチゲン");
@@ -88,6 +90,21 @@ pub(super) fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         word.pos.as_ref(),
         after,
     ) {
+        ("何", "ナニ", PRONOUN, [copula, ..])
+            if copula.is_known
+                && copula.pos.as_ref() == "助動詞,*,*,*"
+                && matches!(
+                    (
+                        copula.base_form.as_ref(),
+                        copula.conj_type.as_ref(),
+                        copula.surface.as_ref()
+                    ),
+                    ("です", "特殊・デス", "です" | "でし" | "でしょ")
+                        | ("だ", "特殊・ダ", "だ" | "だっ" | "だろ")
+                ) =>
+        {
+            Some((i..i + 2, &[WHAT], 1))
+        }
         ("一見", "イッケン", "副詞,一般,*,*" | SAHEN, [customer, ..])
             if fixed(customer, &["客"], NOUN) =>
         {
