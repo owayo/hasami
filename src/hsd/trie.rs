@@ -32,6 +32,7 @@
 //! 辿った先で壊れたノードに当たったら [`TrieError::Corrupt`] を返す（panic しない）。
 //! 全件の検査は [`Trie::verify`] で行う（`hasami info --verify` 用）。
 
+use super::varint;
 use std::fmt;
 
 /// char map のブロック数（コードポイント 256 個ずつ、0x110000 >> 8）
@@ -56,8 +57,6 @@ const KIND_TAIL: u32 = 0b11;
 const HAS_END: u32 = 1 << 29;
 const BASE_MASK: u32 = BASE_LIMIT - 1;
 const PAYLOAD_MASK: u32 = VALUE_LIMIT - 1;
-/// 末尾レコードの長さ（varint）の最大バイト数
-const MAX_VARINT_LEN: usize = 5;
 /// 構築の進捗を報告する間隔（確定したキー数）
 const PROGRESS_STEP: usize = 1 << 16;
 
@@ -597,7 +596,7 @@ impl<'a> Placer<'a> {
         } else {
             let offset = self.tails.len() as u32;
             self.tails.extend_from_slice(&value.to_le_bytes());
-            push_varint(&mut self.tails, rest.len() as u32);
+            varint::push(&mut self.tails, rest.len() as u32);
             self.tails.extend_from_slice(rest);
             if self.tails.len() >= TAILS_LIMIT {
                 return Err(build_error(format!(
@@ -622,27 +621,6 @@ impl<'a> Placer<'a> {
             tails: self.tails,
         })
     }
-}
-
-fn push_varint(buf: &mut Vec<u8>, mut value: u32) {
-    while value >= 0x80 {
-        buf.push((value as u8) | 0x80);
-        value >>= 7;
-    }
-    buf.push(value as u8);
-}
-
-/// LEB128 を読む。最大 5 バイトで、u32 に収まらない値は None
-fn read_varint(buf: &[u8], pos: usize) -> Option<(u32, usize)> {
-    let mut value = 0u64;
-    for i in 0..MAX_VARINT_LEN {
-        let byte = *buf.get(pos + i)?;
-        value |= u64::from(byte & 0x7F) << (7 * i);
-        if byte & 0x80 == 0 {
-            return u32::try_from(value).ok().map(|v| (v, pos + i + 1));
-        }
-    }
-    None
 }
 
 // ---------------------------------------------------------------------------
@@ -989,7 +967,7 @@ impl<'a> Trie<'a> {
         }
         let (len, body) = match tails.get(off + 4) {
             Some(&byte) if byte < 0x80 => (byte as usize, off + 5),
-            _ => match read_varint(tails, off + 4) {
+            _ => match varint::read(tails, off + 4) {
                 Some((len, body)) => (len as usize, body),
                 None => {
                     return Err(bad_tail(

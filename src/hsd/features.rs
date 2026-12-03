@@ -12,6 +12,7 @@
 
 use super::DictError;
 use super::records::GrammarRecord;
+use super::varint;
 #[cfg(feature = "build")]
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,35 +25,6 @@ const KNOWN_FLAGS: u8 = BASE_IS_SURFACE | PRON_IS_READING | READING_KANA | PRON_
 
 const KANA_BASE: u32 = 0x30A0;
 const KANA_MAX_BYTE: u8 = 0x5F;
-const MAX_VARINT_LEN: usize = 5;
-
-#[cfg(feature = "build")]
-pub fn push_varint(buf: &mut Vec<u8>, mut v: u32) {
-    while v >= 0x80 {
-        buf.push((v as u8) | 0x80);
-        v >>= 7;
-    }
-    buf.push(v as u8);
-}
-
-/// varint を読む。Returns: (値, 読んだ後の位置)。途中で切れる・5 バイトを超える・u32 に収まらないなら None
-pub fn read_varint(buf: &[u8], mut pos: usize) -> Option<(u32, usize)> {
-    let mut value = 0u32;
-    for i in 0..MAX_VARINT_LEN {
-        let b = *buf.get(pos)?;
-        pos += 1;
-        let payload = (b & 0x7F) as u32;
-        // 5 バイト目は下位 4 ビットしか使えない（32 ビットを超える）
-        if i == MAX_VARINT_LEN - 1 && payload > 0x0F {
-            return None;
-        }
-        value |= payload << (7 * i);
-        if b & 0x80 == 0 {
-            return Some((value, pos));
-        }
-    }
-    None
-}
 
 /// 文字列がカタカナ詰めにできれば詰めたバイト列を返す（空文字列は詰めない）
 #[cfg(feature = "build")]
@@ -116,7 +88,7 @@ fn encode(input: &FeatureInput<'_>, out: &mut Vec<u8>) -> Result<(), DictError> 
         let bytes = packed.as_deref().unwrap_or(s.as_bytes());
         let len = u32::try_from(bytes.len())
             .map_err(|_| DictError::invalid("feature string exceeds u32 length"))?;
-        push_varint(out, len);
+        varint::push(out, len);
         out.extend_from_slice(bytes);
         Ok(())
     };
@@ -237,7 +209,7 @@ impl FeatureTableBuilder {
                 .filter(|&len| len <= u32::MAX as usize)
                 .ok_or_else(|| DictError::invalid("feature records exceed 4 GiB"))?;
             offsets.push(offset);
-            push_varint(&mut out, id);
+            varint::push(&mut out, id);
             out.extend_from_slice(suffix);
         }
         Ok(FeatureTable {
@@ -319,7 +291,7 @@ fn read_str<'a>(
     kana: bool,
     start: usize,
 ) -> Result<(PackedStr<'a>, usize), DictError> {
-    let (len, pos) = read_varint(blob, pos).ok_or_else(|| corrupt(start, "broken length"))?;
+    let (len, pos) = varint::read(blob, pos).ok_or_else(|| corrupt(start, "broken length"))?;
     let end = pos
         .checked_add(len as usize)
         .filter(|&e| e <= blob.len())
@@ -344,7 +316,7 @@ pub fn decode<'a>(
     grammar: &[GrammarRecord],
 ) -> Result<FeatureRef<'a>, DictError> {
     let (id, pos) =
-        read_varint(blob, offset).ok_or_else(|| corrupt(offset, "broken grammar ID"))?;
+        varint::read(blob, offset).ok_or_else(|| corrupt(offset, "broken grammar ID"))?;
     let g = grammar
         .get(id as usize)
         .ok_or_else(|| corrupt(offset, "grammar ID out of range"))?;
@@ -429,22 +401,6 @@ mod tests {
         let mut b = FeatureTableBuilder::default();
         assert_eq!(b.intern(i).unwrap(), 0);
         b.finish().unwrap()
-    }
-
-    #[test]
-    fn varint_roundtrip_and_limits() {
-        for v in [0u32, 1, 127, 128, 300, 16_383, 16_384, u32::MAX] {
-            let mut buf = Vec::new();
-            push_varint(&mut buf, v);
-            assert!(buf.len() <= MAX_VARINT_LEN);
-            assert_eq!(read_varint(&buf, 0), Some((v, buf.len())));
-        }
-        // 途中で切れる
-        assert_eq!(read_varint(&[0x80], 0), None);
-        // 6 バイト以上
-        assert_eq!(read_varint(&[0x80, 0x80, 0x80, 0x80, 0x80, 0x00], 0), None);
-        // 5 バイト目が u32 を超える
-        assert_eq!(read_varint(&[0xFF, 0xFF, 0xFF, 0xFF, 0x1F], 0), None);
     }
 
     #[test]
@@ -602,7 +558,7 @@ mod tests {
         assert_eq!(table.grammar.len(), 65_537);
         for id in [0, 127, 128, 16_383, 16_384, 65_535, 65_536] {
             let offset = table.offsets[id] as usize;
-            let (stored, end) = read_varint(&table.blob, offset).unwrap();
+            let (stored, end) = varint::read(&table.blob, offset).unwrap();
             assert_eq!(stored as usize, id);
             let expected_len = if id < 128 {
                 1

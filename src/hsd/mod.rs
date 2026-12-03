@@ -19,6 +19,7 @@ mod symmetric_tests;
 #[cfg(all(test, feature = "build"))]
 mod tests;
 pub mod trie;
+mod varint;
 #[cfg(feature = "build")]
 pub(crate) mod writer;
 
