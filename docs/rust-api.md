@@ -22,7 +22,8 @@ hasami = { git = "https://github.com/owayo/hasami", default-features = false, fe
 | feature | 中身 | 追加の依存 |
 | --- | --- | --- |
 | （なし） | 辞書の要らない文分割（`sentence`） | なし |
-| `analyzer` | 解析（`Analyzer`・`Dictionary`・`Token`・品詞の正規化、辞書を埋め込む `include_hsd!`）、C FFI | memmap2, bytemuck |
+| `analyzer` | 解析（`Analyzer`・`Dictionary`・`Token`・品詞の正規化、辞書を埋め込む `include_hsd!`）、Rust から呼べる `hasami::ffi` | memmap2, bytemuck |
+| `c-api` | C からリンクするため `hasami::ffi` の関数を固定名で公開する（`analyzer` を含む） | なし |
 | `download` | リリースの配布辞書の取得（`hasami::download`。`analyzer` を含む） | ureq（rustls）, sha2, tempfile, serde, serde_json, ruzstd |
 | `build` | 辞書の構築・修復・書き出し（`DictBuilder`、`write_lexicon_csv`。`analyzer` を含む） | csv, encoding_rs, glob |
 | `cli` | `hasami` コマンド（`build` と `download` を含む） | clap, indicatif, serde_json |
