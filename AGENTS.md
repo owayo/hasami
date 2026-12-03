@@ -49,6 +49,7 @@ hasami/
 │   │   ├── trie.rs     # 文字単位 Double-Array Trie（構築・検索・全件検証）
 │   │   ├── records.rs  # ENTRIES（左右同一なら4B、それ以外は6B）・未知語・文字種の固定長レコード
 │   │   ├── features.rs # 素性レコード（varint、カタカナ詰め、重複排除）
+│   │   ├── varint.rs   # LEB128 varint（u32、最大 5 バイト）の読み書き。素性レコードと trie の末尾レコードで共有
 │   │   ├── strtab.rs   # 品詞・活用型・活用形の文字列表
 │   │   ├── meta.rs     # メタデータ（name, pos_scheme, sources, repairs, ...）
 │   │   ├── writer.rs   # DictBuilder の中身 → セクション（一時ファイル + rename で書き出し）
@@ -63,9 +64,13 @@ hasami/
 │   │   ├── builtin_exceptions.txt     # 組み込みの例外表（hasami export-sentence-exceptions が生成）
 │   │   └── builtin_exceptions.NOTICE  # 例外表を含むものを配布するときに添える表示
 │   ├── pos.rs          # 品詞の正規化（CoarsePos、IPAdic 系・UniDic 系）、否定の判定、モーラ数
+│   ├── kana.rs         # 仮名の字幅・濁点の写像（読みの補完・モーラ数）、カタカナだけの文字列か（解析と辞書の修復で共有）
 │   ├── anchors.rs      # 補正の段と下調べ（AsciiPlan）が発火しうる文字（錨）の有無。各段の may_apply / may_find が使う
-│   ├── lattice.rs      # ラティス構築 + Viterbi、Token と素性の述語（is_uninflected・is_known_base_form）、
-│   │                   # トークンの組み立て（既知語キャッシュ、品詞などの Arc は解析器ごと）
+│   ├── lattice.rs      # ラティス構築 + Viterbi、Token と素性の述語（is_uninflected・is_known_base_form・is_fixed）、
+│   │                   # トークンの組み立て（既知語キャッシュ、品詞などの Arc は解析器ごと）、
+│   │                   # 合成トークンの単語コスト（combined_word_cost）、最良パスの読みの補正の順序
+│   ├── lattice/        # 最良パスの補正の段（hoka・idiom・particle・math_value・seismic・homographs・rank・katakana_area）
+│   │   └── context.rs  # 一度の解析で段が共有する文脈（元の入力と絶対位置、引用の範囲の遅延索引、補正した範囲の記録）
 │   ├── numeric.rs      # 最良パスの数詞・助数詞の読み（音便の表、人・日の和語読み）。`analyzer` feature
 │   │   ├── ascii.rs    # ASCII の数量（小数・桁区切り・単位）の合成と、識別子の保護（AsciiPlan）
 │   │   ├── fullwidth.rs # 純全角整数と一文字助数詞の数量合成
