@@ -84,6 +84,7 @@ test: ## テストを実行する (ワークスペースと、ライブラリと
 	$(RUN) cargo test $(CARGO_FLAGS) --lib --no-default-features
 	$(RUN) cargo test $(CARGO_FLAGS) --lib --no-default-features --features analyzer
 	$(RUN) cargo test $(CARGO_FLAGS) --lib --no-default-features --features download
+	$(RUN) cargo test $(CARGO_FLAGS) --no-default-features --features c-api --test ffi_symbols
 
 lint: ## clippy を警告ゼロで通す (ワークスペースと、ライブラリとして使う 3 つの feature の構成)
 	$(RUN) cargo clippy $(CARGO_FLAGS) --workspace --all-targets -- -D warnings

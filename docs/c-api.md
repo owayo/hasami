@@ -1,7 +1,14 @@
 # C から使う
 
-`src/ffi.rs` が C ABI の関数（`hasami_new`・`hasami_tokenize`・`hasami_last_error` など）を公開している
-（`analyzer` feature に含まれる。feature は [rust-api.md](rust-api.md) の「ライブラリとして使う」）。
+共有ライブラリを作るには、リポジトリのルートで次を実行する。
+
+```shell
+mise exec -- cargo rustc --locked --release --lib --no-default-features --features c-api --crate-type cdylib
+```
+
+生成先は Linux では `target/release/libhasami.so`、macOS では `target/release/libhasami.dylib`、
+Windows では `target/release/hasami.dll`。`c-api` は `analyzer` を含み、次の例で使う5つの関数を固定名で公開する。
+同じバイナリに固定名を公開できるのは1つの版だけ。v26.12.100 以前は `analyzer` だけで固定名を公開していた。
 
 ```c
 #include "hasami.h"

@@ -25,7 +25,7 @@ Rust製の日本語形態素解析エンジン。外部エンジン（MeCab等�
 - **文字列管理**: 素性レコード（品詞・活用型・活用形の番号と読み・発音・原形）を重複排除して格納。
   読み・発音のカタカナは 1 字 1 バイトに詰める。最良パスのトークンを作るときだけ復号する
 - **Python バインディング**: PyO3 + maturin
-- **C FFI**: `#[no_mangle] extern "C"`
+- **C FFI**: `extern "C"`。C ライブラリの固定シンボルは `c-api` feature で公開
 
 ## プロジェクト構造
 ```
@@ -123,6 +123,7 @@ hasami/
 - `analyzer`: 形態素解析。`sentence` 以外のモジュール（analyzer・char_class・dict・ffi・hsd・lattice・pos）と
   再エクスポート（`Analyzer`・`DictEntry`・`DictError`・`Dictionary`・`Token`・`CoarsePos`）、`include_hsd!` マクロ。
   依存は memmap2・bytemuck
+- `c-api`: `analyzer` を含み、`ffi` の5関数を C の固定シンボル名で公開する。C ライブラリのビルドは `docs/c-api.md`
 - `download`: リリースの配布辞書の取得（`hasami::download`）。`analyzer` を含む。依存は ureq（rustls・platform-verifier）・
   sha2・tempfile・serde・serde_json・ruzstd（C のライブラリを使わない zstd の展開）。noslop などの利用側が
   自分で HTTP・検証・置き方を書かずに済むように公開している

@@ -1,6 +1,7 @@
 //! C ABI (FFI) インターフェース
 //!
-//! C/C++ や他の言語からhasamiを利用するためのインターフェース
+//! Rust からは `analyzer` feature で呼べる。`c-api` feature を有効にすると、
+//! C/C++ などからリンクできるように各関数を固定名でエクスポートする。
 
 use crate::analyzer::Analyzer;
 use std::cell::RefCell;
@@ -92,7 +93,7 @@ unsafe fn clear_last_error(handle: *mut HasamiAnalyzer) {
 ///
 /// # Safety
 /// dict_path は有効なUTF-8 null終端文字列へのポインタ
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "c-api", unsafe(no_mangle))]
 pub unsafe extern "C" fn hasami_new(dict_path: *const c_char) -> *mut HasamiAnalyzer {
     unsafe {
         if dict_path.is_null() {
@@ -130,7 +131,7 @@ pub unsafe extern "C" fn hasami_new(dict_path: *const c_char) -> *mut HasamiAnal
 ///
 /// # Safety
 /// handle と text は有効なポインタ
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "c-api", unsafe(no_mangle))]
 pub unsafe extern "C" fn hasami_tokenize(
     handle: *mut HasamiAnalyzer,
     text: *const c_char,
@@ -221,7 +222,7 @@ pub unsafe extern "C" fn hasami_tokenize(
 ///
 /// # Safety
 /// list は hasami_tokenize から返されたもの
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "c-api", unsafe(no_mangle))]
 pub unsafe extern "C" fn hasami_free_tokens(list: HasamiTokenList) {
     unsafe {
         if list.tokens.is_null() {
@@ -259,7 +260,7 @@ pub unsafe extern "C" fn hasami_free_tokens(list: HasamiTokenList) {
 ///
 /// # Safety
 /// handle は hasami_new から返されたもの
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "c-api", unsafe(no_mangle))]
 pub unsafe extern "C" fn hasami_free(handle: *mut HasamiAnalyzer) {
     unsafe {
         if !handle.is_null() {
@@ -272,7 +273,7 @@ pub unsafe extern "C" fn hasami_free(handle: *mut HasamiAnalyzer) {
 ///
 /// # Safety
 /// handle は有効なポインタ
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "c-api", unsafe(no_mangle))]
 pub unsafe extern "C" fn hasami_last_error(handle: *const HasamiAnalyzer) -> *const c_char {
     unsafe {
         if !handle.is_null()

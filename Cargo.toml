@@ -32,8 +32,10 @@ required-features = ["cli"]
 # 依存は無い。解析も使うなら features = ["analyzer"]（依存は memmap2 と bytemuck だけ）
 [features]
 default = ["cli"]
-# 形態素解析（Analyzer・Dictionary・Token・品詞の正規化・C FFI）
+# 形態素解析（Analyzer・Dictionary・Token・品詞の正規化）
 analyzer = ["dep:memmap2", "dep:bytemuck"]
+# C ライブラリを作るときだけ、ffi の関数に固定のリンク名を付ける
+c-api = ["analyzer"]
 # リリースに添付した配布辞書の取得（hasami::download）。HTTP・TLS・SHA-256・zstd の展開の依存を引くので、
 # 解析だけを使うなら入れない
 download = [
