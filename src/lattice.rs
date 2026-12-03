@@ -464,7 +464,11 @@ fn apply_contextual_readings_with_protection(
 /// 踊り字は直前の仮名を繰り返す。入力の表層形・位置は変えない。
 /// 仮名以外の文字が含まれる場合は None を返す。
 fn kana_reading(surface: &str) -> Option<Arc<str>> {
-    if surface.is_empty() {
+    // 読みの無い記号（IPAdic の `(`・`#` など）や英字の語も通るので、先頭の字が仮名でなければ文字列を
+    // 確保する前に返す。濁点・踊り字は前の仮名が要るので、先頭に来てよいのは仮名と長音記号だけ。
+    // 全文字を先に調べると、仮名の未知語で字を 2 度なめて遅くなる
+    let first = surface.chars().next().map(to_katakana)?;
+    if !matches!(first, 'ァ'..='ヺ' | 'ー') {
         return None;
     }
     let mut reading = String::with_capacity(surface.len());
@@ -512,18 +516,39 @@ fn fill_kana_reading(token: &mut Token) {
     }
 }
 
+/// 英字（ASCII・全角）の表層形の 1 字ずつの読み。英字でない字は None
+fn spelling(surface: &str) -> impl Iterator<Item = Option<&'static str>> + '_ {
+    surface
+        .chars()
+        .map(|c| ascii_alpha(c).and_then(alpha_to_kana))
+}
+
+/// 英字の表層形を 1 字ずつ読んだ綴り読み（「API」→「エーピーアイ」）。空か、英字でない字を含むなら None
+///
+/// 解析では英字のトークンごとに呼ぶ。たいていの語の読みはスタックの領域に収まるので、そこでつないで
+/// 確保を `Arc` の 1 回にする（1 字ずつ `String` に足すと、伸ばすたびの再確保と `Arc` への写しが要る）。
 pub(crate) fn alphabet_reading(surface: &str) -> Option<Arc<str>> {
-    if surface.is_empty() {
-        return None;
+    let mut buf = [0u8; 128];
+    let mut len = 0;
+    for kana in spelling(surface) {
+        let kana = kana?;
+        let Some(slot) = buf.get_mut(len..len + kana.len()) else {
+            // 収まらない長い語は、読みの長さを数えてから 1 度だけ確保する
+            let len = spelling(surface).try_fold(0, |len, kana| Some(len + kana?.len()))?;
+            let mut reading = String::with_capacity(len);
+            for kana in spelling(surface) {
+                reading.push_str(kana?);
+            }
+            return Some(Arc::from(reading));
+        };
+        slot.copy_from_slice(kana.as_bytes());
+        len += kana.len();
     }
-    if surface.len() == 1 {
-        return alpha_to_kana(surface.chars().next()?).map(Arc::from);
-    }
-    let mut reading = String::new();
-    for c in surface.chars() {
-        reading.push_str(alpha_to_kana(ascii_alpha(c)?)?);
-    }
-    Some(Arc::from(reading.as_str()))
+    // 読みの断片（&str）を字の境界でつないだだけなので、UTF-8 として常に正しい
+    let reading = std::str::from_utf8(&buf[..len])
+        .ok()
+        .filter(|r| !r.is_empty())?;
+    Some(Arc::from(reading))
 }
 
 /// ラティスのノード（終了位置ごとの列に、追加した順に入れる）
@@ -2274,7 +2299,20 @@ mod tests {
                 "{surface}"
             );
         }
-        for surface in ["ﾞ", "\u{3099}カ", "アﾟ", "ーゞ", "ゝ", "ｶ･ﾅ", "カ漢"] {
+        // 読みの無い記号（Markdown の `(`・`#` など）や英字もこの関数を通る。仮名でない字があれば None
+        for surface in [
+            "",
+            "ﾞ",
+            "\u{3099}カ",
+            "アﾟ",
+            "ーゞ",
+            "ゝ",
+            "ｶ･ﾅ",
+            "カ漢",
+            "(",
+            "#",
+            "a",
+        ] {
             assert!(kana_reading(surface).is_none(), "{surface}");
         }
     }
@@ -2330,6 +2368,24 @@ mod tests {
         let mut tokens = vec![reading_token("ＮＡＳＡ", NOUN, "ナサ")];
         apply_contextual_readings(&mut tokens);
         assert_eq!(&*tokens[0].reading, "ナサ");
+    }
+
+    #[test]
+    fn alphabet_reading_spells_each_letter() {
+        let spelled = |surface: &str| alphabet_reading(surface).map(|r| r.to_string());
+        assert_eq!(spelled("A").as_deref(), Some("エー"));
+        assert_eq!(spelled("API").as_deref(), Some("エーピーアイ"));
+        assert_eq!(spelled("aPi").as_deref(), Some("エーピーアイ"));
+        assert_eq!(spelled("ＡＰｉ").as_deref(), Some("エーピーアイ"));
+        // スタックの領域（128 バイト）に収まる長さ（8 字で 120 バイト）と、収まらない長さ
+        for n in [8, 9, 20] {
+            let surface = "W".repeat(n);
+            assert_eq!(spelled(&surface), Some("ダブリュー".repeat(n)), "{n}");
+        }
+        let long_with_digit = format!("{}1", "W".repeat(20));
+        for surface in ["", "1", "A1", "Ａ１", "A-B", "あ", long_with_digit.as_str()] {
+            assert_eq!(spelled(surface), None, "{surface}");
+        }
     }
 
     #[test]
