@@ -266,6 +266,7 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
                 | "心中"
                 | "一月"
                 | "何人"
+                | "何"
                 | "二重"
                 | "石か"
                 | "金星"
@@ -297,7 +298,7 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
         (
             (
                 "大勢" | "目下" | "一見" | "下手" | "上方" | "分別" | "大家" | "心中" | "一月"
-                | "何人",
+                | "何人" | "何",
                 ..,
             ),
             _,

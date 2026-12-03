@@ -363,6 +363,11 @@ fn distributed_common_nouns_follow_their_immediate_context() {
         .unwrap_or_else(|_| format!("{}/dict", env!("CARGO_MANIFEST_DIR")));
     let mut analyzer = Analyzer::load(format!("{dir}/ipadic-neologd-sudachi.hsd")).unwrap();
     for (text, target, reading, pronunciation) in [
+        ("封筒の中身は何ですか。", "何", "ナン", "ナン"),
+        ("一番下の印は何でしょう。", "何", "ナン", "ナン"),
+        ("原因は何だったのか。", "何", "ナン", "ナン"),
+        ("棚で何を見た。", "何", "ナニ", "ナニ"),
+        ("何 ですか。", "何", "ナニ", "ナニ"),
         ("観客が大勢いる。", "大勢", "オオゼイ", "オーゼイ"),
         ("大勢の学生が見学した。", "大勢", "オオゼイ", "オーゼイ"),
         ("大勢の人たちが歩いた。", "大勢", "オオゼイ", "オーゼイ"),
