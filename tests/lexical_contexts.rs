@@ -11,6 +11,12 @@ fn distributed_lexical_readings_survive_independent_sentence_contexts() {
     for name in ["ipadic-neologd", "ipadic-neologd-sudachi"] {
         let mut analyzer = Analyzer::load(format!("{dir}/{name}.hsd")).unwrap();
         for (text, surface, reading, pronunciation) in [
+            (
+                "山村乳業で働く。",
+                "山村乳業",
+                "ヤマムラニュウギョウ",
+                "ヤマムラニューギョー",
+            ),
             ("腋窩温を記録した。", "腋窩温", "エキカオン", "エキカオン"),
             ("舌下温も確かめた。", "舌下温", "ゼッカオン", "ゼッカオン"),
             (
@@ -303,6 +309,41 @@ fn distributed_playoff_abbreviation_keeps_source_metadata_and_identifier_digits(
                     assert_eq!(analyzer.normalize_identifier(text).unwrap(), None);
                 }
             }
+        }
+    }
+}
+
+#[test]
+#[ignore = "配布辞書2種が必要"]
+fn distributed_customer_stays_whole_without_changing_identifiers() {
+    let dir = std::env::var("HASAMI_TEST_DICT_DIR")
+        .unwrap_or_else(|_| format!("{}/dict", env!("CARGO_MANIFEST_DIR")));
+    for name in ["ipadic-neologd", "ipadic-neologd-sudachi"] {
+        let mut analyzer = Analyzer::load(format!("{dir}/{name}.hsd")).unwrap();
+        for text in ["Customer", "Customerを選ぶ。", "用語は「Customer」。"] {
+            let start = text.find("Customer").unwrap();
+            let ts = analyzer.try_tokenize(text).unwrap();
+            let t = ts.iter().find(|t| t.start == start).unwrap();
+            assert_eq!(t.surface.as_ref(), "Customer", "{name}: {text}");
+            assert_eq!(t.end, start + "Customer".len());
+            assert_eq!(t.pos.as_ref(), "名詞,一般,*,*");
+            assert_eq!(t.is_known, name == "ipadic-neologd-sudachi");
+            assert_eq!(t.reading.as_ref(), "カスタマー");
+            assert_eq!(t.pronunciation.as_ref(), "カスタマー");
+        }
+        for text in [
+            "Customers",
+            "CustomerX",
+            "CustomerID",
+            "MyCustomer",
+            "Customer_1",
+            "Custom er",
+        ] {
+            let ts = analyzer.try_tokenize(text).unwrap();
+            assert!(
+                !ts.iter().any(|t| t.reading.as_ref() == "カスタマー"),
+                "{name}: {text}"
+            );
         }
     }
 }
