@@ -162,6 +162,46 @@ fn is_number_like(token: &Token) -> bool {
             .all(|c| is_digit(c) || c == '.' || c == ',')
 }
 
+/// Ctrl の綴り読みを、キー名単独・キー操作・ショートカットの表記でだけ読み替える。
+fn is_ctrl_key(tokens: &[Token], i: usize) -> bool {
+    let token = &tokens[i];
+    if token.is_known
+        && (token.reading.as_ref() != "シーティーアールエル"
+            || token.pronunciation.as_ref() != "シーティーアールエル")
+    {
+        return false;
+    }
+    if i > 0 {
+        let previous = &tokens[i - 1];
+        if previous.end == token.start
+            && previous
+                .surface
+                .as_bytes()
+                .last()
+                .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        {
+            return false;
+        }
+    }
+    match &tokens[i + 1..] {
+        [] => tokens.len() == 1,
+        [next, ..] if matches!(next.surface.as_ref(), "キー" | "+" | "＋" | "タスエンター") => {
+            true
+        }
+        [plus, key, ..] if plus.surface.as_ref() == "タス" => {
+            key.surface.as_ref() == "エンター"
+                || (key.surface.is_ascii()
+                    && key.surface.bytes().all(|b| b.is_ascii_alphanumeric()))
+        }
+        [particle, action, ..] => {
+            particle.surface.as_ref() == "を"
+                && particle.pos.starts_with("助詞,格助詞,")
+                && matches!(action.base_form.as_ref(), "押す" | "放す" | "離す")
+        }
+        _ => false,
+    }
+}
+
 /// 英字トークンについて、辞書の読みをそのまま使ってよいか判定する。
 ///
 /// 辞書には NASA→ナサ, GIF→ジフ のように綴り読みでは表せない語があるため、原則として
@@ -348,6 +388,12 @@ fn apply_contextual_readings_with_protection(
             continue;
         }
 
+        if tokens[i].surface.as_ref() == "Ctrl" && is_ctrl_key(tokens, i) {
+            let reading = Arc::from("コントロール");
+            tokens[i].reading = Arc::clone(&reading);
+            tokens[i].pronunciation = reading;
+            continue;
+        }
         if should_trust_dict_reading(&tokens[i]) {
             continue;
         }
