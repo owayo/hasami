@@ -1,6 +1,7 @@
 //! 近接する既知語の品詞と原形で意味が絞れる構文で、同形語の素性を選び直す。
 
 mod common_nouns;
+mod english;
 
 use super::{ContextualReadingContext, Token};
 use crate::anchors::Anchors;
@@ -572,6 +573,11 @@ pub(super) fn apply(
     while i < out.len() {
         let index = i;
         i += 1;
+        if matches!(out[index].surface.as_ref(), "Custom" | "Customer")
+            && english::customer(out, index, dict, protected, context)?
+        {
+            continue;
+        }
         let Some((frame, specs, source_len)) = correction(&out[first..], index - first) else {
             continue;
         };
