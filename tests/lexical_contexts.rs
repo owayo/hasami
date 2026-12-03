@@ -11,6 +11,19 @@ fn distributed_lexical_readings_survive_independent_sentence_contexts() {
     for name in ["ipadic-neologd", "ipadic-neologd-sudachi"] {
         let mut analyzer = Analyzer::load(format!("{dir}/{name}.hsd")).unwrap();
         for (text, surface, reading, pronunciation) in [
+            ("南蘋派", "南蘋派", "ナンピンハ", "ナンピンハ"),
+            (
+                "郷土の南蘋派を調査した。",
+                "南蘋派",
+                "ナンピンハ",
+                "ナンピンハ",
+            ),
+            (
+                "南蘋派と土佐派を比べた。",
+                "南蘋派",
+                "ナンピンハ",
+                "ナンピンハ",
+            ),
             (
                 "山村乳業で働く。",
                 "山村乳業",
