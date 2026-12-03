@@ -143,6 +143,114 @@ fn distributed_lexical_readings_survive_independent_sentence_contexts() {
 }
 
 #[test]
+#[ignore = "配布辞書2種が必要"]
+fn distributed_common_nouns_keep_their_pos_and_boundaries() {
+    let dir = std::env::var("HASAMI_TEST_DICT_DIR")
+        .unwrap_or_else(|_| format!("{}/dict", env!("CARGO_MANIFEST_DIR")));
+    for name in ["ipadic-neologd", "ipadic-neologd-sudachi"] {
+        let mut analyzer = Analyzer::load(format!("{dir}/{name}.hsd")).unwrap();
+        for (text, surface, reading, pronunciation, particle) in [
+            (
+                "港の冷凍食品を検品した。",
+                "冷凍食品",
+                "レイトウショクヒン",
+                "レイトーショクヒン",
+                "を",
+            ),
+            (
+                "来週は新入社員を迎える。",
+                "新入社員",
+                "シンニュウシャイン",
+                "シンニューシャイン",
+                "を",
+            ),
+            (
+                "大企業の倉庫を貸した。",
+                "大企業",
+                "ダイキギョウ",
+                "ダイキギョー",
+                "の",
+            ),
+            (
+                "カタカナ語を三つ選ぶ。",
+                "カタカナ語",
+                "カタカナゴ",
+                "カタカナゴ",
+                "を",
+            ),
+            (
+                "改訂版を棚に置いた。",
+                "改訂版",
+                "カイテイバン",
+                "カイテイバン",
+                "を",
+            ),
+            (
+                "電子版に索引を加えた。",
+                "電子版",
+                "デンシバン",
+                "デンシバン",
+                "に",
+            ),
+            (
+                "2輪車を登録した。",
+                "2輪車",
+                "ニリンシャ",
+                "ニリンシャ",
+                "を",
+            ),
+            (
+                "二輪車を登録した。",
+                "二輪車",
+                "ニリンシャ",
+                "ニリンシャ",
+                "を",
+            ),
+        ] {
+            let start = text.find(surface).unwrap();
+            let end = start + surface.len();
+            let tokens = analyzer.try_tokenize(text).unwrap();
+            let pair = tokens
+                .windows(2)
+                .find(|pair| pair[0].start == start)
+                .unwrap_or_else(|| panic!("{name}: {text}: {tokens:?}"));
+            let noun = &pair[0];
+            let next = &pair[1];
+            assert!(noun.is_known, "{name}: {text}");
+            assert_eq!(noun.surface.as_ref(), surface, "{name}: {text}");
+            assert_eq!(noun.end, end, "{name}: {text}");
+            assert_eq!(noun.pos.as_ref(), "名詞,一般,*,*", "{name}: {text}");
+            assert_eq!(noun.reading.as_ref(), reading, "{name}: {text}");
+            assert_eq!(noun.pronunciation.as_ref(), pronunciation, "{name}: {text}");
+            assert_eq!(next.surface.as_ref(), particle, "{name}: {text}");
+            assert!(next.pos.starts_with("助詞,"), "{name}: {text}");
+            assert_eq!(
+                (next.start, next.end),
+                (end, end + particle.len()),
+                "{name}: {text}"
+            );
+        }
+        for (text, next_surface, next_pos) in [
+            ("労組は大企業と同様に投票した。", "と", "助詞,格助詞,一般,*"),
+            ("候補は大企業でいいのか？", "で", "助詞,格助詞,一般,*"),
+            ("語句、大企業グループの各社。", "グループ", "名詞,一般,*,*"),
+        ] {
+            let tokens = analyzer.try_tokenize(text).unwrap();
+            assert!(
+                tokens.windows(2).any(|pair| {
+                    pair[0].surface.as_ref() == "大企業"
+                        && pair[0].pos.as_ref() == "名詞,一般,*,*"
+                        && pair[0].end == pair[1].start
+                        && pair[1].surface.as_ref() == next_surface
+                        && pair[1].pos.as_ref() == next_pos
+                }),
+                "{name}: {text}: {tokens:?}"
+            );
+        }
+    }
+}
+
+#[test]
 #[ignore = "配布辞書3種が必要"]
 fn distributed_mode_lexeme_keeps_readings_and_other_uses() {
     let dir = std::env::var("HASAMI_TEST_DICT_DIR")
