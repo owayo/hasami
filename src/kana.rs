@@ -95,6 +95,26 @@ pub(crate) fn unvoice(c: char) -> char {
 #[cfg(test)]
 mod ime_tests {
     use super::*;
+
+    #[test]
+    fn katakana_str_is_the_fullwidth_katakana_block_only() {
+        // 中黒・長音記号と、区画の両端（U+30A0・U+30FF）を含む
+        for s in [
+            "カタカナ",
+            "ヴァイオリン",
+            "ケース・バイ・ケース",
+            "ー",
+            "゠",
+            "ヿ",
+        ] {
+            assert!(is_katakana_str(s), "{s}");
+        }
+        // 空、ひらがな・半角カナ・結合する濁点・カタカナ拡張（U+31F0〜）が混じるもの
+        for s in ["", "かな", "カな", "ｶﾅ", "カ\u{3099}", "ㇰ", "カナ1"] {
+            assert!(!is_katakana_str(s), "{s}");
+        }
+    }
+
     #[test]
     fn reading_equivalence_is_deliberately_narrow() {
         assert_eq!(reading_key("がっこう"), reading_key("ｶﾞｯｺｳ"));

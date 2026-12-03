@@ -115,6 +115,20 @@ pub const fn type_index(ct: CharType) -> usize {
     }
 }
 
+// 辞書は未知語テンプレートを ALL_CHAR_TYPES の順に書き、読み込みと解析は type_index の番号で引く
+// （hsd の writer・reader）。並びと番号が食い違うと、別の文字種のテンプレートで未知語を作るので、
+// ビルドの時点で止める。
+const _: () = {
+    let mut i = 0;
+    while i < ALL_CHAR_TYPES.len() {
+        assert!(
+            type_index(ALL_CHAR_TYPES[i]) == i,
+            "ALL_CHAR_TYPES の並びが type_index の番号と違う"
+        );
+        i += 1;
+    }
+};
+
 impl CharType {
     /// 文字クラス名を返す
     pub fn class_name(&self) -> &'static str {
@@ -437,14 +451,6 @@ mod tests {
         assert_eq!(cc.classify_char('ァ'), CharType::Katakana);
         assert_eq!(cc.classify_char('ン'), CharType::Katakana);
         assert_eq!(cc.classify_char('ヴ'), CharType::Katakana);
-    }
-
-    #[test]
-    fn test_type_index_roundtrip() {
-        // Each type maps to a unique index 0..8
-        let mut indices: Vec<usize> = ALL_CHAR_TYPES.iter().map(|&ct| type_index(ct)).collect();
-        indices.sort();
-        assert_eq!(indices, (0..9).collect::<Vec<_>>());
     }
 
     #[test]

@@ -24,6 +24,36 @@ fn is_kanji(c: char) -> bool {
     ('\u{4E00}'..='\u{9FFF}').contains(&c) || ('\u{3400}'..='\u{4DBF}').contains(&c) || c == '々'
 }
 
+#[cfg(all(test, feature = "build"))]
+mod tests {
+    use super::is_kanji;
+
+    #[test]
+    fn repair_kanji_excludes_what_only_sentence_splitting_treats_as_kanji() {
+        // 統合漢字（U+4E00〜U+9FFF）・拡張 A（U+3400〜U+4DBF）の両端と「々」
+        for c in ['一', '\u{9FFF}', '漢', '㐀', '\u{4DBF}', '々'] {
+            assert!(is_kanji(c), "{c:?}");
+        }
+        // 文分割の文字種では漢字になるが、修復では漢字としない字（〇・〆・互換漢字 U+F900・
+        // 拡張 B の U+2000B）と、範囲のすぐ外の字（CJK 部首補助・仮名・英字）。互換漢字は統合漢字と
+        // 見た目が同じなので番号で書く
+        for c in [
+            '〇',
+            '〆',
+            '\u{F900}',
+            '\u{2000B}',
+            '\u{2E80}',
+            '\u{33FF}',
+            '\u{A000}',
+            'あ',
+            'ア',
+            'A',
+        ] {
+            assert!(!is_kanji(c), "{c:?}");
+        }
+    }
+}
+
 /// 辞書エントリ（1形態素に対応）
 ///
 /// 活用型・活用形が無い語は `*`（MeCab 形式 CSV と同じ）。空文字列は書き出し時に `*` にそろえる。
