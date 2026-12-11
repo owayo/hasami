@@ -129,6 +129,14 @@ GitHub Actions の Release（`.github/workflows/release.yml`）を手で動か�
 
 `dry_run` にチェックを入れて動かすと、次の版を計算して表示するだけで、コミット・タグ・ビルド・リリースはしない。
 
+### パッケージの公開
+
+Release は同じタグから 5 ターゲットの Python wheel と CLI の platform gem を作る。GitHub Release の添付と SHA-256 を検証した後、`hasami-nlp` を PyPI・RubyGems・crates.io に公開する。Rust の git 依存の名前は `hasami`。公開時は Cargo が作ったアーカイブから crates.io 用の `hasami-nlp` を作る。
+
+公開元は `owayo/hasami` の `release.yml`。GitHub Environment は PyPI が `pypi`、RubyGems が `rubygems`、crates.io が `crates-io`。いずれも `main` からの実行を許可する。PyPI と RubyGems は初回から Trusted Publishing を使う。crates.io は初回だけ `crates-io` Environment の `CARGO_REGISTRY_TOKEN`（`hasami-nlp` の `publish-new`）を使う。初回公開後、crate の Settings に Trusted Publisher を登録し、GitHub の Secret を削除してトークンを失効させる。
+
+公開の途中で失敗したら、同じ実行の失敗ジョブを再実行する。すでに公開した版はレジストリの内容と照合する。
+
 ### HSD 公開後の Kotonoha 連携
 
 Release の `notify-kotonoha` ジョブは、HSD の公開と添付の検証が成功した後に

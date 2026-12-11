@@ -1,11 +1,13 @@
 # Python から使う
 
-`hasami-python/` は PyO3 で書いた Python バインディングで、maturin でビルドする。PyPI には公開していない
-（パッケージ名の `hasami` は PyPI では別のプロジェクトが使っている）ので、このリポジトリから入れる。
+`hasami-python/` は PyO3 で書いた Python バインディング。PyPI の配布名は `hasami-nlp`、モジュール名は `hasami`。
 
 ## インストール
 
-Python 3.9 以上が必要。PyO3 0.30 の対応範囲に合わせている。
+CPython 3.9 以上で `python -m pip install hasami-nlp` を実行する。wheel は Linux（glibc）・macOS の x86_64 と ARM64、Windows x64 向けに配布する。解析には別途、[配布辞書](dictionaries.md) が必要。
+
+### ソースからビルドする
+
 maturin と開発用の Python は `mise.toml` で固定している（`mise install` で入る）。`maturin develop` は有効にした仮想環境に入れる。
 
 ```bash

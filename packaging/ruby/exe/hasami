@@ -1,0 +1,5 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+binary = File.expand_path(Gem.win_platform? ? '../libexec/hasami.exe' : '../libexec/hasami', __dir__)
+exec([binary, binary], *ARGV)

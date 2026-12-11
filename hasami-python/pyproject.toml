@@ -1,13 +1,19 @@
 [build-system]
-requires = ["maturin>=1.0,<2.0"]
+requires = ["maturin>=1.16,<2"]
 build-backend = "maturin"
 
 [project]
-name = "hasami"
-version = "0.1.0"
+name = "hasami-nlp"
+dynamic = ["version"]
 description = "High-performance Japanese morphological analyzer"
 requires-python = ">=3.9"
+license = "MIT AND NAIST-2003 AND Apache-2.0 AND BSD-3-Clause"
+
+[project.urls]
+Repository = "https://github.com/owayo/hasami"
+Documentation = "https://github.com/owayo/hasami/blob/main/docs/python-api.md"
 
 [tool.maturin]
-features = ["pyo3/extension-module"]
+features = ["pyo3/abi3-py39"]
 module-name = "hasami"
+include = [{ from = "out-dir", path = "licenses/*", to = "hasami/" }]

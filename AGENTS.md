@@ -113,7 +113,7 @@ hasami/
 │   ├── dict-build.yml  # 配布辞書を作り、検証・受け入れテスト・例外表との照合・圧縮・目録を経て artifact に上げる
 │   │                   # （release.yml がタグで呼ぶ。辞書を変える PR ではブランチで手で動かす）
 │   ├── dict-update.yml # 最新の取得版と SHA-256 を解決し、辞書・例外表・通常の CI を検証して自動コミット
-│   └── release.yml     # 版を上げてタグを切り、バイナリと配布辞書（.hsd・.hsd.zst・dictionaries.json）を添付する
+│   └── release.yml     # タグのバイナリ・辞書・wheel・gem を添付し、hasami-nlp を PyPI・crates.io・RubyGems に公開する
 ├── build.rs            # 例外表の索引と版の識別子を作る（src/sentence/index.rs・chars.rs を #[path] で共有）
 ├── Cargo.toml          # ワークスペース + メインクレート
 ├── Makefile            # 開発用タスク（make help で一覧。ツールは mise exec -- 経由で呼ぶ。CI の quality は make setup と make ci）

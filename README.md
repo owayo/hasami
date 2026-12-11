@@ -56,7 +56,7 @@ hasami は、MeCab などの外部の解析エンジンを使わずに Rust で�
 Rust 1.98 以上が必要です。
 
 ```bash
-cargo install --git https://github.com/owayo/hasami hasami --locked
+cargo install hasami-nlp --locked
 ```
 
 ### GitHub Releases から
@@ -153,12 +153,12 @@ EOS
 
 ### Rust
 
-crates.io には公開していないので、git の依存として使います（`hasami` の名前は crates.io では別のプロジェクトが使っています）。
+crates.io のパッケージ名は `hasami-nlp` です。依存に `hasami` という名前を付けて使います。
 
 ```toml
 [dependencies]
 # 解析まで（Analyzer・Dictionary・Token と sentence）。依存は memmap2 と bytemuck だけになる
-hasami = { git = "https://github.com/owayo/hasami", default-features = false, features = ["analyzer"] }
+hasami = { package = "hasami-nlp", version = "26", default-features = false, features = ["analyzer"] }
 ```
 
 ```rust
@@ -176,7 +176,7 @@ feature の選び方と版の固定、辞書の取得と埋め込み、文分割
 
 ### Python と C
 
-Python バインディング（`hasami-python/`）は Python 3.9 以上に対応しています。PyPI に公開していないので、このリポジトリから maturin で入れます。
+Python 3.9 以上で `python -m pip install hasami-nlp` を実行すると、PyPI から Python バインディングが入ります。
 
 ```python
 import hasami
@@ -191,6 +191,10 @@ for token in tokens:
 ```
 
 入れ方と API は [docs/python-api.md](docs/python-api.md) に、C から使うときの関数は [docs/c-api.md](docs/c-api.md) にあります。
+
+### RubyGems
+
+`gem install hasami-nlp` で CLI をインストールできます。Linux（glibc）と macOS は x86_64・ARM64、Windows は x64 の RubyInstaller（UCRT）に対応しています。辞書は `hasami dict download` で取得します。
 
 ## 辞書
 

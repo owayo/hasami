@@ -5,18 +5,18 @@ C と Python から使うときは [c-api.md](c-api.md) と [python-api.md](pyth
 
 ## ライブラリとして使う
 
-crates.io には公開していない（`hasami` の名前は別のプロジェクトが使っている）。git 依存で使う。
+crates.io の配布名は `hasami-nlp`。Rust からは次の指定で `hasami` として参照できる。
 
 ```toml
 [dependencies]
 # 解析まで（Analyzer・Dictionary・Token と sentence）。依存は memmap2 と bytemuck だけになる
-hasami = { git = "https://github.com/owayo/hasami", default-features = false, features = ["analyzer"] }
+hasami = { package = "hasami-nlp", version = "26", default-features = false, features = ["analyzer"] }
 # 文分割（sentence）だけなら。依存は無い
-# hasami = { git = "https://github.com/owayo/hasami", default-features = false }
+# hasami = { package = "hasami-nlp", version = "26", default-features = false }
 # 配布辞書をリリースから取るなら（hasami::download）
-# hasami = { git = "https://github.com/owayo/hasami", default-features = false, features = ["download"] }
+# hasami = { package = "hasami-nlp", version = "26", default-features = false, features = ["download"] }
 # 辞書も作るなら（DictBuilder、MeCab 形式 CSV の読み書き）
-# hasami = { git = "https://github.com/owayo/hasami", default-features = false, features = ["build"] }
+# hasami = { package = "hasami-nlp", version = "26", default-features = false, features = ["build"] }
 ```
 
 | feature | 中身 | 追加の依存 |
@@ -31,7 +31,7 @@ hasami = { git = "https://github.com/owayo/hasami", default-features = false, fe
 既定は `cli`（`cargo install` やこのリポジトリでのビルドで CLI が使える）。
 
 **版の方針**: 版は `yy.m.counter` の日付版（例: `26.9.100`。リリースワークフローが年・月・月内の連番で付ける）で、
-semver の互換性は表さない。API と辞書形式はどの版でも変わりうるので、git 依存では
+semver の互換性は表さない。API と辞書形式を固定する場合、crates.io では `version = "=<版>"` を指定する。git 依存ではパッケージ名に `hasami` を使い、
 `tag = "v<版>"`（[Releases](https://github.com/owayo/hasami/releases) の版）か `rev` で固定する。
 辞書形式を変えたときは、古い `.hsd` を読み込むと作り直しを案内するエラーになる
 （`scripts/build-dict.sh` で上流から作り直す）。

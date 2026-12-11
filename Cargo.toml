@@ -2,13 +2,16 @@
 members = [".", "hasami-python"]
 resolver = "2"
 
+[workspace.package]
+version = "26.12.101"
+
 # README を日本語の README.md 1 本にする（日本語の文章を扱う道具なので、読者は日本語の話者に限られる）
 [workspace.metadata.project-standard]
 readme-languages = ["ja"]
 
 [package]
 name = "hasami"
-version = "26.12.101"
+version.workspace = true
 edition = "2024"
 description = "High-performance Japanese morphological analyzer"
 # コードは MIT。埋め込む文分割の例外表（src/sentence/builtin_exceptions.txt）は辞書のデータに由来する
@@ -16,8 +19,8 @@ description = "High-performance Japanese morphological analyzer"
 license = "MIT AND NAIST-2003 AND Apache-2.0 AND BSD-3-Clause"
 repository = "https://github.com/owayo/hasami"
 rust-version = "1.98"
-# 非公開辞書の入力を crates.io のパッケージへ含めない。
-exclude = ["dict/**"]
+# 配布辞書は GitHub Releases で配る。crate にはソース・テストと配布に必要な文書だけを入れる。
+include = ["/src/**", "/tests/**", "/build.rs", "/Cargo.lock", "/README.md", "/LICENSE", "/LICENSE-APACHE-2.0", "/THIRD_PARTY_LICENSES.md"]
 
 [lib]
 name = "hasami"
