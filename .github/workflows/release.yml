@@ -218,16 +218,11 @@ jobs:
           ref: ${{ needs.prepare-release.outputs.tag }}
           persist-credentials: false
 
-      - name: Locate Git for Windows unzip for mise
-        if: runner.os == 'Windows'
+      # Rebuilding an older tag also checks out its original setup-mise action.
+      - name: Locate Git for Windows unzip when resuming an older tag
+        if: runner.os == 'Windows' && inputs.resume_unpublished_tag
         shell: pwsh
-        run: |
-          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
-            $gitRoot = Split-Path (Split-Path (Get-Command git).Source)
-            $bin = Join-Path $gitRoot 'usr/bin'
-            if (-not (Test-Path "$bin/unzip.exe")) { throw "Git unzip missing from $bin" }
-            "PATH=$env:PATH;$bin" >> $env:GITHUB_ENV
-          }
+        run: '"PATH=$env:PATH;$env:ProgramFiles\Git\usr\bin" >> $env:GITHUB_ENV'
 
       # ビルドのキャッシュ（rust-cache）は使わない。配布物を作るジョブがキャッシュを読むと、キャッシュを
       # 書けるほかのジョブの汚染が配布物に入る。Rust の版は mise.toml で固定する（ci.yml の build と同じ）
