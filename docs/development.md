@@ -139,6 +139,8 @@ Release は同じタグから 5 ターゲットの Python wheel と CLI の plat
 
 公開の途中で失敗したら、同じ実行の失敗ジョブを再実行する。すでに公開した版はレジストリの内容と照合する。
 
+タグ作成後、GitHub Release を作る前にワークフロー自体の修正が必要になった場合は、修正を main に入れて `resume_unpublished_tag` を選ぶ。main の Cargo.toml と同じ版のタグが main の履歴にあることを確かめ、そのタグから全配布物を作り直す。
+
 ### HSD 公開後の Kotonoha 連携
 
 Release の `notify-kotonoha` ジョブは、HSD の公開と添付の検証が成功した後に

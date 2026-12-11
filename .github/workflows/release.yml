@@ -25,6 +25,10 @@ on:
         type: choice
         options: [macos-latest, macos-15-intel]
         default: macos-latest
+      resume_unpublished_tag:
+        description: Finish the current Cargo.toml version if its tag exists but its GitHub Release does not
+        type: boolean
+        default: false
 
 # 書き込みはジョブ単位で与える（版のコミットとタグの push、Release の作成）
 permissions:
@@ -44,7 +48,7 @@ env:
 jobs:
   update-dictionary-sources:
     name: Update dictionary sources before tagging
-    if: ${{ !inputs.dry_run && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    if: ${{ !inputs.dry_run && !inputs.resume_unpublished_tag && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions:
       contents: write
     uses: ./.github/workflows/dict-update.yml
@@ -84,6 +88,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.update-dictionary-sources.outputs.source_ref || github.sha }}
+          fetch-depth: ${{ inputs.resume_unpublished_tag && '0' || '1' }}
 
       # 版を Cargo.lock に写す cargo update も mise.toml の版の Rust で行う（無いとランナーに最初から入っている Rust で動く）
       - uses: ./.github/actions/setup-mise
@@ -92,6 +97,9 @@ jobs:
 
       - name: Bump the version
         id: bump
+        env:
+          RESUME: ${{ inputs.resume_unpublished_tag && !inputs.dry_run }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # 版は yy.m.counter。年は 2 桁（Windows の MSI は major が 255 以下）。月はゼロ埋めしない
@@ -102,6 +110,21 @@ jobs:
           MONTH=$(TZ=Asia/Tokyo date +%-m)
           CURRENT=$(awk -F '"' '/^version = /{ print $2; exit }' Cargo.toml)
           echo "Current version: ${CURRENT}"
+          if [[ "$RESUME" == true ]]; then
+            [[ "$CURRENT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            TAG="v$CURRENT"
+            git merge-base --is-ancestor "refs/tags/$TAG^{commit}" HEAD
+            [[ "$(git show "refs/tags/$TAG:Cargo.toml" | awk -F '"' '/^version = /{ print $2; exit }')" == "$CURRENT" ]]
+            status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
+            if [[ "$status" != 404 ]]; then
+              echo "::error::Expected an unpublished tag, GitHub returned HTTP $status for $TAG"
+              exit 1
+            fi
+            echo "version=$CURRENT" >> "$GITHUB_OUTPUT"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           COUNTER=100
           if [[ "${CURRENT}" =~ ^([0-9]{2,4})\.([0-9]{1,2})\.([0-9]+)$ ]]; then
             # 4 桁の年（2026.9.105）の版からも続けて採番する
@@ -131,7 +154,7 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Commit and tag
-        if: ${{ !inputs.dry_run }}
+        if: ${{ !inputs.dry_run && !inputs.resume_unpublished_tag }}
         env:
           TAG: ${{ steps.bump.outputs.tag }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -162,7 +185,7 @@ jobs:
   build:
     name: Build (${{ matrix.target }})
     needs: prepare-release
-    if: ${{ !inputs.dry_run }}
+    if: ${{ !cancelled() && !inputs.dry_run && needs.prepare-release.result == 'success' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -195,11 +218,22 @@ jobs:
           ref: ${{ needs.prepare-release.outputs.tag }}
           persist-credentials: false
 
+      - name: Locate Git for Windows unzip for mise
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            $gitRoot = Split-Path (Split-Path (Get-Command git).Source)
+            $bin = Join-Path $gitRoot 'usr/bin'
+            if (-not (Test-Path "$bin/unzip.exe")) { throw "Git unzip missing from $bin" }
+            "PATH=$env:PATH;$bin" >> $env:GITHUB_ENV
+          }
+
       # ビルドのキャッシュ（rust-cache）は使わない。配布物を作るジョブがキャッシュを読むと、キャッシュを
       # 書けるほかのジョブの汚染が配布物に入る。Rust の版は mise.toml で固定する（ci.yml の build と同じ）
       - uses: ./.github/actions/setup-mise
         with:
-          tools: rust python maturin
+          tools: rust python github:PyO3/maturin
 
       # mise.toml の rust はホストのツールチェーンと components だけを入れるので、配布のターゲットを足す
       - name: Add the Rust target
@@ -287,7 +321,7 @@ jobs:
   dictionaries:
     name: Dictionaries
     needs: prepare-release
-    if: ${{ !inputs.dry_run }}
+    if: ${{ !cancelled() && !inputs.dry_run && needs.prepare-release.result == 'success' }}
     permissions:
       contents: read
     uses: ./.github/workflows/dict-build.yml
@@ -299,7 +333,7 @@ jobs:
   release:
     name: Release
     needs: [prepare-release, build, dictionaries]
-    if: ${{ !inputs.dry_run }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.dictionaries.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -464,6 +498,7 @@ jobs:
   publish-python:
     name: Publish Python wheels to PyPI
     needs: [prepare-release, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -476,7 +511,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-mise
         with:
-          tools: uv
+          tools: aqua:astral-sh/uv
       - name: Upload the release wheels
         env:
           TAG: ${{ needs.prepare-release.outputs.tag }}
@@ -490,6 +525,7 @@ jobs:
   publish-ruby:
     name: Publish CLI gems to RubyGems
     needs: [prepare-release, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     environment: rubygems
     permissions:
@@ -528,6 +564,7 @@ jobs:
   publish-rust:
     name: Publish Rust crate to crates.io
     needs: [prepare-release, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     environment: crates-io
     permissions:
@@ -581,7 +618,7 @@ jobs:
   notify-kotonoha:
     name: Rebuild Kotonoha KNM for the published HSD
     needs: [prepare-release, release]
-    if: ${{ !inputs.dry_run && needs.release.result == 'success' }}
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
