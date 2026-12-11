@@ -13,15 +13,14 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Locate Git for Windows unzip
+    - name: Install unzip for mise on Windows
       if: runner.os == 'Windows'
       shell: pwsh
       run: |
-        if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
-          $gitRoot = Split-Path (Split-Path (Get-Command git).Source)
-          $bin = Join-Path $gitRoot 'usr/bin'
-          if (-not (Test-Path "$bin/unzip.exe")) { throw "Git unzip missing from $bin" }
-          "PATH=$env:PATH;$bin" >> $env:GITHUB_ENV
+        if (-not (Get-Command unzip.exe -ErrorAction SilentlyContinue)) {
+          choco install unzip --version=6.0.0.20250209 --yes --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Command unzip.exe -ErrorAction Stop
         }
 
     # キャッシュは使わない。rust は rustup が入れるので、mise のキャッシュだけ戻すと component が欠ける
