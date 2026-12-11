@@ -25,8 +25,8 @@ on:
         type: choice
         options: [macos-latest, macos-15-intel]
         default: macos-latest
-      resume_unpublished_tag:
-        description: Finish the current Cargo.toml version if its tag exists but its GitHub Release does not
+      resume_current_tag:
+        description: Resume the current tag. If its GitHub Release is public, only publish packages.
         type: boolean
         default: false
 
@@ -48,7 +48,7 @@ env:
 jobs:
   update-dictionary-sources:
     name: Update dictionary sources before tagging
-    if: ${{ !inputs.dry_run && !inputs.resume_unpublished_tag && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    if: ${{ !inputs.dry_run && !inputs.resume_current_tag && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions:
       contents: write
     uses: ./.github/workflows/dict-update.yml
@@ -72,6 +72,7 @@ jobs:
     outputs:
       version: ${{ steps.bump.outputs.version }}
       tag: ${{ steps.bump.outputs.tag }}
+      packages_only: ${{ steps.bump.outputs.packages_only }}
     steps:
       # 本番は既定のブランチからだけ出す（ほかのブランチから出すと、既定のブランチに無いコミットにタグが付く）。
       # dry_run はどのブランチでも動くので、workflow の変更をブランチで試せる
@@ -88,7 +89,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.update-dictionary-sources.outputs.source_ref || github.sha }}
-          fetch-depth: ${{ inputs.resume_unpublished_tag && '0' || '1' }}
+          fetch-depth: ${{ inputs.resume_current_tag && '0' || '1' }}
 
       # 版を Cargo.lock に写す cargo update も mise.toml の版の Rust で行う（無いとランナーに最初から入っている Rust で動く）
       - uses: ./.github/actions/setup-mise
@@ -98,7 +99,7 @@ jobs:
       - name: Bump the version
         id: bump
         env:
-          RESUME: ${{ inputs.resume_unpublished_tag && !inputs.dry_run }}
+          RESUME: ${{ inputs.resume_current_tag && !inputs.dry_run }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -115,12 +116,15 @@ jobs:
             TAG="v$CURRENT"
             git merge-base --is-ancestor "refs/tags/$TAG^{commit}" HEAD
             [[ "$(git show "refs/tags/$TAG:Cargo.toml" | awk -F '"' '/^version = /{ print $2; exit }')" == "$CURRENT" ]]
-            status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+            status=$(curl -sS --retry 3 -o "$RUNNER_TEMP/release.json" -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
               "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
-            if [[ "$status" != 404 ]]; then
-              echo "::error::Expected an unpublished tag, GitHub returned HTTP $status for $TAG"
-              exit 1
-            fi
+            case "$status" in
+              200)
+                jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false' "$RUNNER_TEMP/release.json" > /dev/null
+                echo "packages_only=true" >> "$GITHUB_OUTPUT" ;;
+              404) ;;
+              *) echo "::error::GitHub returned HTTP $status for $TAG"; exit 1 ;;
+            esac
             echo "version=$CURRENT" >> "$GITHUB_OUTPUT"
             echo "tag=$TAG" >> "$GITHUB_OUTPUT"
             exit 0
@@ -154,7 +158,7 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Commit and tag
-        if: ${{ !inputs.dry_run && !inputs.resume_unpublished_tag }}
+        if: ${{ !inputs.dry_run && !inputs.resume_current_tag }}
         env:
           TAG: ${{ steps.bump.outputs.tag }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -185,7 +189,7 @@ jobs:
   build:
     name: Build (${{ matrix.target }})
     needs: prepare-release
-    if: ${{ !cancelled() && !inputs.dry_run && needs.prepare-release.result == 'success' }}
+    if: ${{ !cancelled() && !inputs.dry_run && needs.prepare-release.result == 'success' && needs.prepare-release.outputs.packages_only != 'true' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -220,7 +224,7 @@ jobs:
 
       # Rebuilding an older tag also checks out its original setup-mise action.
       - name: Install unzip when resuming an older Windows build
-        if: runner.os == 'Windows' && inputs.resume_unpublished_tag
+        if: runner.os == 'Windows' && inputs.resume_current_tag
         shell: pwsh
         run: |
           if (-not (Get-Command unzip.exe -ErrorAction SilentlyContinue)) {
@@ -321,7 +325,7 @@ jobs:
   dictionaries:
     name: Dictionaries
     needs: prepare-release
-    if: ${{ !cancelled() && !inputs.dry_run && needs.prepare-release.result == 'success' }}
+    if: ${{ !cancelled() && !inputs.dry_run && needs.prepare-release.result == 'success' && needs.prepare-release.outputs.packages_only != 'true' }}
     permissions:
       contents: read
     uses: ./.github/workflows/dict-build.yml
@@ -498,7 +502,7 @@ jobs:
   publish-python:
     name: Publish Python wheels to PyPI
     needs: [prepare-release, release]
-    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    if: &publish-packages ${{ !cancelled() && needs.prepare-release.result == 'success' && (needs.release.result == 'success' || needs.prepare-release.outputs.packages_only == 'true') }}
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -525,7 +529,7 @@ jobs:
   publish-ruby:
     name: Publish CLI gems to RubyGems
     needs: [prepare-release, release]
-    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    if: *publish-packages
     runs-on: ubuntu-latest
     environment: rubygems
     permissions:
@@ -543,6 +547,8 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.gem' --pattern SHA256SUMS --dir dist
           (cd dist && sha256sum --check --ignore-missing --strict SHA256SUMS)
       - uses: rubygems/configure-rubygems-credentials@v2.2.0
+        with:
+          owner: ${{ vars.RUBYGEMS_OWNER_ID }}
       - name: Push the platform gems
         working-directory: dist
         env:
@@ -564,7 +570,7 @@ jobs:
   publish-rust:
     name: Publish Rust crate to crates.io
     needs: [prepare-release, release]
-    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    if: *publish-packages
     runs-on: ubuntu-latest
     environment: crates-io
     permissions:

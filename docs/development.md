@@ -139,7 +139,9 @@ Release は同じタグから 5 ターゲットの Python wheel と CLI の plat
 
 公開の途中で失敗したら、同じ実行の失敗ジョブを再実行する。すでに公開した版はレジストリの内容と照合する。
 
-タグ作成後、GitHub Release を作る前にワークフロー自体の修正が必要になった場合は、修正を main に入れて `resume_unpublished_tag` を選ぶ。main の Cargo.toml と同じ版のタグが main の履歴にあることを確かめ、そのタグから全配布物を作り直す。
+RubyGems の初回公開では `rubygems` Environment の変数 `RUBYGEMS_OWNER_ID` に gem の所有者の数値 ID を入れる。RubyGems の Pending Trusted Publishers 画面に表示される。
+
+タグ作成後にワークフロー自体を修正する場合は、修正を main に入れて `resume_current_tag` を選ぶ。main の Cargo.toml と同じ版のタグが main の履歴にあることを確かめ、GitHub Release が未作成ならそのタグから全配布物を作り直す。すでに公開済みなら、既存の添付を使ってパッケージ公開だけを再実行する。
 
 ### HSD 公開後の Kotonoha 連携
 
