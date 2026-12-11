@@ -129,6 +129,8 @@ GitHub Actions の Release（`.github/workflows/release.yml`）を手で動か�
 
 `dry_run` にチェックを入れて動かすと、次の版を計算して表示するだけで、コミット・タグ・ビルド・リリースはしない。
 
+macOS の ARM64 ランナーが空いていない場合は、CI または Release の Run workflow で `macos_runner` に `macos-15-intel` を選ぶ。どちらのランナーでも Intel・ARM64 の両方をビルドする。
+
 ### パッケージの公開
 
 Release は同じタグから 5 ターゲットの Python wheel と CLI の platform gem を作る。GitHub Release の添付と SHA-256 を検証した後、`hasami-nlp` を PyPI・RubyGems・crates.io に公開する。Rust の git 依存の名前は `hasami`。公開時は Cargo が作ったアーカイブから crates.io 用の `hasami-nlp` を作る。

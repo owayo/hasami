@@ -9,6 +9,13 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: Runner for macOS quality checks and both macOS build targets
+        type: choice
+        options: [macos-latest, macos-15-intel]
+        default: macos-latest
 
 permissions:
   contents: read
@@ -49,7 +56,9 @@ jobs:
       matrix:
         # Windows は入れない。ランナーの make は MinGW の mingw32-make の写しで、レシピの POSIX シェル前提の
         # 解釈に癖がある。Windows のテストは下の build で cargo を直接呼ぶ
-        os: [ubuntu-latest, macos-latest]
+        os:
+          - ubuntu-latest
+          - ${{ inputs.macos_runner || 'macos-latest' }}
     env:
       # make ci は Rust だけを使う。mise exec は mise.toml の全ツールを入れる（名指しでは絞れない）ので、
       # 使わないものを外す。名前は mise.toml の書き方のまま書く（uv・maturin だけでは効かない）。
@@ -85,9 +94,9 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-          - os: macos-latest
+          - os: ${{ inputs.macos_runner || 'macos-latest' }}
             target: aarch64-apple-darwin
-          - os: macos-latest
+          - os: ${{ inputs.macos_runner || 'macos-latest' }}
             target: x86_64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
