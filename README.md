@@ -30,6 +30,13 @@ hasami は、MeCab などの外部の解析エンジンを使わずに Rust で�
 
 配布辞書は IPAdic と、それに NEologd・SudachiDict を足した 3 つです。hasami 独自の語彙を追加し、読み上げや品詞を手がかりにする処理（音声合成の読み、文章の検査など）で誤りの元になるエントリを修復・除去してから、リリースに添付しています。コマンドのほか、Rust・Python・C のライブラリとしても使えます。
 
+**形態素解析には辞書（`.hsd`）が必要です。** crates.io と PyPI のパッケージには辞書を同梱していません。初回の解析前に、使う環境に合わせて推奨辞書をダウンロードしてください。文分割だけなら辞書は不要です。
+
+| 環境 | インストール | 辞書のダウンロードと自動配置 |
+| --- | --- | --- |
+| Rust・CLI | `cargo install hasami-nlp --locked` | `hasami dict download` |
+| Python | `python -m pip install hasami-nlp` | `python -m hasami dict download` |
+
 ## 機能
 
 - **外部エンジンに依存しない**: MeCab や Sudachi を呼ばず、辞書の構築から解析までを hasami だけで行います
@@ -88,11 +95,11 @@ make install
 
 ### 辞書の取得
 
-辞書はバイナリにもリポジトリにも入っていないので、入れた後に配布辞書を取ります。`hasami dict download` は、実行している hasami と同じ版のリリースから辞書を取り、置き場所（既定は `~/.local/share/hasami/`、Windows は `%LOCALAPPDATA%\hasami\`）に置きます。
+`dict download` は実行している hasami と同じ版のリリースから辞書を取得し、サイズと SHA-256 を検証してから配置します。Rust と Python は同じ保存先を使います。通常は `~/.local/share/hasami/`、Windows では `%LOCALAPPDATA%\hasami\` です。保存先と検索先を変えるには `HASAMI_DATA_DIR` を設定します。特定の辞書ファイルを優先するには `HASAMI_DICT` にそのパスを指定します。
 
 ```bash
 hasami dict download                    # 推奨辞書（ipadic-neologd-sudachi）を置き場所に置く
-hasami dict download --all              # 配布辞書 3 つをすべて取る
+hasami dict path                        # 既定の辞書のパスを確認
 hasami tokenize "形態素解析のテスト"    # --dict を省くと、置いた辞書を使う
 ```
 
@@ -105,7 +112,7 @@ make dict-download   # この版のリリースから 3 辞書を dict/ に取�
 make dict            # 上流のソースから作る
 ```
 
-取り方のオプションと置き場所の決まり方は [docs/dictionaries.md](docs/dictionaries.md) にあります。
+取り方のオプションと置き場所の決まり方は [配布辞書の説明](https://github.com/owayo/hasami/blob/main/docs/dictionaries.md) にあります。
 
 ## 使い方
 
@@ -161,28 +168,42 @@ crates.io のパッケージ名は `hasami-nlp` です。依存に `hasami` と�
 hasami = { package = "hasami-nlp", version = "26", default-features = false, features = ["analyzer"] }
 ```
 
+Cargo.toml に依存を追加しただけでは CLI や辞書は入りません。初回は次のコマンドで CLI をインストールし、推奨辞書 `ipadic-neologd-sudachi.hsd` を取得します。
+
+```bash
+cargo install hasami-nlp --locked
+hasami dict download
+```
+
 ```rust
 use hasami::Analyzer;
 
-let mut analyzer = Analyzer::load("dict/ipadic-neologd.hsd")?;
-let tokens = analyzer.tokenize("東京都に住んでいる");
-
-for token in &tokens {
-    println!("{}\t{}\t{}", token.surface, token.pos, token.reading);
+fn main() -> Result<(), hasami::DictError> {
+    let mut analyzer = Analyzer::load_default()?;
+    for token in analyzer.tokenize("東京都に住んでいる") {
+        println!("{}\t{}\t{}", token.surface, token.pos, token.reading);
+    }
+    Ok(())
 }
 ```
 
-feature の選び方と版の固定、辞書の取得と埋め込み、文分割、品詞の正規化、並行解析は [docs/rust-api.md](docs/rust-api.md) にあります。
+アプリケーションから辞書を取得するには `download` feature で `hasami::download` を使えます。feature の選び方と版の固定、辞書の取得と埋め込み、文分割、品詞の正規化、並行解析は [Rust API](https://github.com/owayo/hasami/blob/main/docs/rust-api.md) にあります。
 
 ### Python と C
 
-Python 3.9 以上で `python -m pip install hasami-nlp` を実行すると、PyPI から Python バインディングが入ります。
+CPython 3.9 以上で PyPI からインストールし、同じ Python で辞書をダウンロードします。別途 CLI を入れる必要はありません。
+
+```bash
+python -m pip install hasami-nlp
+python -m hasami dict download
+python -m hasami dict path
+```
 
 ```python
 import hasami
 
 # 辞書をロード
-analyzer = hasami.Analyzer("dict/ipadic-neologd.hsd")
+analyzer = hasami.Analyzer()
 
 # 形態素解析
 tokens = analyzer.tokenize("東京都に住んでいる")

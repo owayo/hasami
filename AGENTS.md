@@ -33,7 +33,7 @@ hasami/
 ├── src/
 │   ├── lib.rs          # ライブラリエントリポイント（sentence 以外のモジュールは `analyzer` feature）、include_hsd! マクロ
 │   ├── main.rs         # CLI のコマンド振り分けと、書き出し・ベンチマーク・情報表示
-│   ├── cli/            # バイナリ専用。ライブラリの feature や公開 API には含めない
+│   ├── cli/            # CLI 用。dict.rs は Python と共有。Rust ライブラリの公開 API には含めない
 │   │   ├── build.rs    # build・merge の引数と実行
 │   │   ├── dict.rs     # dict の引数と実行（配布辞書の取得・配置・状態確認）
 │   │   ├── repair.rs   # repair の引数と実行（修復・削除・降格・追加マージ）
@@ -102,7 +102,9 @@ hasami/
 │   ├── bench-dictionary-tooling.py  # 辞書の全件検証・CSV 出力・文分割の例外表抽出の性能比較
 │   └── bench-tokenize.py            # 解析の費用の版どうしの比較（Issue #119 の固定入力。命令数・サイクル・出力の一致）
 ├── hasami-python/      # Python バインディング (PyO3)
-│   ├── src/lib.rs
+│   ├── src/lib.rs      # Analyzer() は Rust の load_default() を使う。dict コマンドは src/cli/dict.rs を共有
+│   ├── python/hasami/  # 公開クラスと python -m hasami dict の入口
+│   ├── README.md       # PyPI の説明文（pyproject.toml の readme）
 │   ├── build.rs        # PyO3 拡張モジュール向けリンク設定
 │   ├── Cargo.toml
 │   └── pyproject.toml
@@ -223,6 +225,7 @@ hasami/
   `--force`・`--uncompressed`・`--quiet`・`--json`）。`hasami dict list`（通信しない。`--remote` で目録と照合）、
   `hasami dict path [NAME]`、`hasami dict install FILE`（同じディレクトリの `dictionaries.json` か `--catalog` で確かめる。
   無ければ全件検証）、`hasami dict manifest DIR`（目録を作る。dict-build.yml が使う）
+- `python -m hasami dict download` - Python からも `dict` 以下は CLI と共通。配置後は `hasami.Analyzer()` で既定の辞書を開ける
 - build / merge / repair 共通: `--meta key=value`（メタデータ）、`--prune-dominated`（支配エントリを除いた最終辞書）
 
 ## ビルド・テスト

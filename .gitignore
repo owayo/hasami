@@ -9,6 +9,10 @@ target
 # Python スクリプト・テストの実行で作るキャッシュ
 __pycache__/
 
+# maturin develop が Python パッケージ内に作る拡張モジュール
+/hasami-python/python/hasami/*.pyd
+/hasami-python/python/hasami/*.so
+
 # 配布辞書はリポジトリに置かず、リリースに添付する (make dict で作るか make dict-download で取る)。
 # dict は非公開の入力CSVを別の Git リポジトリとして取得する場所。公開側へは含めない。
 /dict/

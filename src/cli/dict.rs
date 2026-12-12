@@ -15,13 +15,13 @@ pub(crate) enum DictCommand {
     /// 取得元は、この hasami と同じ版のリリース（--tag で別の版、--base-url でミラー）。リリースの目録
     /// （dictionaries.json）の大きさと SHA-256 で確かめ、辞書として読めることも確かめてから置く。圧縮版
     /// （.hsd.zst）があればそちらを取って展開する（展開したものも確かめる）。途中で失敗しても、すでにある
-    /// ファイルは消さず、壊さない。正しいファイルがすでにあれば通信しない。
+    /// ファイルは消さず、壊さない。目録と一致する辞書がすでにあれば、辞書は取り直さない。
     Download(DictDownloadArgs),
     /// 配布辞書と、置き場所にある辞書の状態を表示する（通信しない。--remote でリリースの目録と照合する）
     List(DictListArgs),
-    /// 使われる辞書のパスを 1 行で表示する（-d "$(hasami dict path)" のように使う）
+    /// 使われる辞書のパスを 1 行で表示する
     ///
-    /// NAME を省くと tokenize が --dict なしで使う辞書、NAME を渡すと置き場所のその辞書。
+    /// NAME を省くと解析に使う既定の辞書、NAME を渡すと置き場所のその辞書。
     Path(DictPathArgs),
     /// 手元の辞書ファイル（.hsd / .hsd.zst）を確かめて置き場所に置く（ネットワークに出られない環境向け）
     ///
@@ -61,7 +61,7 @@ pub(crate) struct DictDownloadArgs {
     #[arg(long)]
     all: bool,
 
-    /// 置き場所（既定は tokenize が辞書を探すディレクトリ）
+    /// 置き場所（既定は解析時に辞書を探すディレクトリ）
     #[arg(long, value_name = "DIR")]
     dir: Option<PathBuf>,
 
@@ -87,7 +87,7 @@ pub(crate) struct DictDownloadArgs {
 
 #[derive(clap::Args)]
 pub(crate) struct DictListArgs {
-    /// 確かめる置き場所（既定は tokenize が辞書を探すディレクトリ）
+    /// 確かめる置き場所（既定は解析時に辞書を探すディレクトリ）
     #[arg(long, value_name = "DIR")]
     dir: Option<PathBuf>,
 
@@ -109,7 +109,7 @@ pub(crate) struct DictPathArgs {
     #[arg(value_name = "NAME")]
     name: Option<String>,
 
-    /// 置き場所（既定は tokenize が辞書を探すディレクトリ。渡すと HASAMI_DICT は見ない）
+    /// 置き場所（既定は解析時に辞書を探すディレクトリ。渡すと HASAMI_DICT は見ない）
     #[arg(long, value_name = "DIR")]
     dir: Option<PathBuf>,
 }
@@ -124,7 +124,7 @@ pub(crate) struct DictInstallArgs {
     #[arg(long, value_name = "FILE")]
     catalog: Option<PathBuf>,
 
-    /// 置き場所（既定は tokenize が辞書を探すディレクトリ）
+    /// 置き場所（既定は解析時に辞書を探すディレクトリ）
     #[arg(long, value_name = "DIR")]
     dir: Option<PathBuf>,
 
@@ -355,24 +355,21 @@ fn download_one(
     result.map_err(download_error)
 }
 
-/// tokenize が --dict なしで使う辞書を案内する
+/// パスを省略したときに使う辞書を案内する
 fn print_default_note(dir: &Path) {
     let env = hasami::analyzer::DICT_ENV;
     if let Some(path) = std::env::var_os(env).filter(|v| !v.is_empty()) {
         println!(
-            "{env} is set, so `hasami tokenize` uses {} when --dict is omitted",
+            "Default dictionary (from {env}): {}",
             display_path(Path::new(&path))
         );
     } else if !is_data_dir(dir) {
         println!(
-            "`hasami tokenize` does not search {}; pass --dict to use it",
+            "{} is outside the default search path. Specify the dictionary file explicitly.",
             display_path(dir)
         );
     } else if let Some(path) = hasami::analyzer::preferred_dict_in(dir) {
-        println!(
-            "`hasami tokenize` uses {} when --dict is omitted",
-            display_path(&path)
-        );
+        println!("Default dictionary: {}", display_path(&path));
     }
 }
 
@@ -600,18 +597,20 @@ fn cmd_dict_list(args: DictListArgs) -> io::Result<()> {
     println!();
     if let Some(path) = env_dict {
         println!(
-            "{} is set, so `hasami tokenize` uses {} when --dict is omitted",
+            "Default dictionary (from {}): {}",
             hasami::analyzer::DICT_ENV,
             display_path(Path::new(&path))
         );
     } else if default.is_some() {
-        println!(
-            "* `hasami tokenize` uses this dictionary when --dict is omitted (preferred order)"
-        );
+        println!("* Default dictionary (preferred order)");
     } else if !is_data_dir(&dir) {
-        println!("`hasami tokenize` does not search this directory; pass --dict to use these");
+        println!(
+            "This directory is outside the default search path. Specify the dictionary file explicitly."
+        );
     } else {
-        println!("No dictionary yet; `hasami dict download` fetches the recommended one");
+        println!(
+            "No dictionary yet. Run `hasami dict download` or `python -m hasami dict download`."
+        );
     }
     Ok(())
 }
@@ -635,7 +634,9 @@ fn cmd_dict_path(args: DictPathArgs) -> io::Result<()> {
             if !path.is_file() {
                 let stem = file.strip_suffix(".hsd").unwrap_or(&file);
                 let hint = if hasami::analyzer::DISTRIBUTED_DICTS.contains(&stem) {
-                    format!("; `hasami dict download {stem}` fetches it")
+                    format!(
+                        ". Run `hasami dict download {stem}` or `python -m hasami dict download {stem}`."
+                    )
                 } else {
                     String::new()
                 };

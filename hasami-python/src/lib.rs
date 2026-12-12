@@ -4,13 +4,47 @@ use ::hasami::analyzer::{Analyzer as RustAnalyzer, format_mecab, format_wakachi}
 use ::hasami::dict::DictBuilder as RustDictBuilder;
 use ::hasami::hsd::DictError;
 use ::hasami::lattice::Token as RustToken;
-use pyo3::exceptions::{PyIOError, PyValueError};
+use clap::Parser;
+use pyo3::exceptions::{PyFileNotFoundError, PyIOError, PyValueError};
 use pyo3::prelude::*;
+use std::ffi::OsString;
+
+// CLI 本体のインストールを必要とせず、引数の解釈から検証・配置まで同じ処理を使う。
+#[path = "../../src/cli/dict.rs"]
+mod dict;
+
+#[derive(Parser)]
+#[command(name = "hasami", bin_name = "python -m hasami", version)]
+enum PythonCli {
+    /// 配布辞書の取得・配置・状態確認
+    #[command(subcommand)]
+    Dict(dict::DictCommand),
+}
+
+/// ヘルプや引数エラーでも Python プロセスを終了せず、終了コードを __main__ に返す。
+#[pyfunction]
+fn _cli(py: Python<'_>, args: Vec<OsString>) -> PyResult<i32> {
+    py.detach(|| {
+        let command = match PythonCli::try_parse_from(args) {
+            Ok(PythonCli::Dict(command)) => command,
+            Err(error) => {
+                error.print()?;
+                return Ok(error.exit_code());
+            }
+        };
+        if let Err(error) = command.run() {
+            eprintln!("Error: {error}");
+            return Ok(1);
+        }
+        Ok(0)
+    })
+}
 
 /// 辞書のエラーを Python の例外にする（ファイルの読み書きは IOError、それ以外は ValueError）
 fn dict_error(context: &str, e: DictError) -> PyErr {
     match e {
         DictError::Io(e) => PyIOError::new_err(format!("{context}: {e}")),
+        e @ DictError::NotFound(_) => PyFileNotFoundError::new_err(format!("{context}: {e}")),
         e => PyValueError::new_err(format!("{context}: {e}")),
     }
 }
@@ -94,11 +128,15 @@ struct Analyzer {
 
 #[pymethods]
 impl Analyzer {
-    /// .hsd 辞書ファイルからアナライザーを生成
+    /// .hsd 辞書を読み込む。パスを省くと HASAMI_DICT、次に配布辞書の置き場所を探す。
     #[new]
-    fn new(dict_path: &str) -> PyResult<Self> {
-        let analyzer = RustAnalyzer::load(dict_path)
-            .map_err(|e| dict_error("Failed to load dictionary", e))?;
+    #[pyo3(signature = (dict_path=None))]
+    fn new(dict_path: Option<&str>) -> PyResult<Self> {
+        let analyzer = match dict_path {
+            Some(path) => RustAnalyzer::load(path),
+            None => RustAnalyzer::load_default(),
+        }
+        .map_err(|e| dict_error("Failed to load dictionary", e))?;
         Ok(Analyzer { inner: analyzer })
     }
 
@@ -240,6 +278,7 @@ impl DictBuilder {
 /// hasami Python モジュール
 #[pymodule]
 fn hasami(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(_cli, m)?)?;
     m.add_class::<Analyzer>()?;
     m.add_class::<Token>()?;
     m.add_class::<DictBuilder>()?;

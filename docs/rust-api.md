@@ -38,10 +38,23 @@ semver の互換性は表さない。API と辞書形式を固定する場合、
 
 ## 基本
 
+形態素解析には別途、辞書（`.hsd`）が必要。crate に辞書は含まれず、Cargo.toml に依存を追加しても CLI は入らない。
+初回の解析前に CLI で推奨辞書をダウンロードし、`Analyzer::load_default()` が探す場所に配置する。
+文分割だけを使う場合はこの手順を省ける。
+
+```bash
+cargo install hasami-nlp --locked
+hasami dict download
+hasami dict path
+```
+
+CLI の版はライブラリに合わせる。特定の版の辞書を取るときは `hasami dict download --tag v<版>` を使う。
+既存のファイルを直接開く場合は `Analyzer::load("path/to/dictionary.hsd")` でパスを指定する。
+
 ```rust
 use hasami::Analyzer;
 
-let mut analyzer = Analyzer::load("dict/ipadic-neologd.hsd")?;
+let mut analyzer = Analyzer::load_default()?;
 let tokens = analyzer.tokenize("東京都に住んでいる");
 
 for token in &tokens {

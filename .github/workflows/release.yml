@@ -262,6 +262,7 @@ jobs:
             if [[ "$RUNNER_OS" == Windows ]]; then py="$RUNNER_TEMP/test-wheel/Scripts/python"; fi
             "$py" -m pip install --no-index "${wheels[0]}"
             "$py" -c 'import hasami, os; from importlib.metadata import version; assert version("hasami-nlp") == os.environ["VERSION"]; hasami.DictBuilder()'
+            "$py" hasami-python/tests/test_wheel.py
           fi
 
       - uses: ruby/setup-ruby@v1

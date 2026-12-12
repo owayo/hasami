@@ -4,7 +4,18 @@
 
 ## インストール
 
-CPython 3.9 以上で `python -m pip install hasami-nlp` を実行する。wheel は Linux（glibc）・macOS の x86_64 と ARM64、Windows x64 向けに配布する。解析には別途、[配布辞書](dictionaries.md) が必要。
+CPython 3.9 以上に対応する。wheel は Linux（glibc）・macOS の x86_64 と ARM64、Windows x64 向けに配布する。
+形態素解析に必要な [配布辞書](dictionaries.md)（`.hsd`）は wheel に含まれない。初回の解析前に、同じ Python 環境で辞書をダウンロードする。
+
+```bash
+python -m pip install hasami-nlp
+python -m hasami dict download  # 推奨辞書を検証して配置する
+python -m hasami dict path      # 既定の辞書のパスを表示する
+```
+
+`python -m hasami dict` は CLI の `hasami dict` と同じ引数で使える。Rust や CLI を別に入れる必要はない。
+`python -m hasami dict list` で配置状況を確認できる。通信できない環境では、別途用意したファイルを
+`python -m hasami dict install ipadic.hsd.zst` で検証・配置できる。
 
 ### ソースからビルドする
 
@@ -23,14 +34,19 @@ mise exec -- maturin develop --release
 ```python
 import hasami
 
-# 辞書をロード
-analyzer = hasami.Analyzer("dict/ipadic-neologd.hsd")
+# ダウンロードした辞書を開く
+analyzer = hasami.Analyzer()
 
 # 形態素解析
 tokens = analyzer.tokenize("東京都に住んでいる")
 for token in tokens:
     print(f"{token.surface}\t{token.pos}")
 ```
+
+`hasami.Analyzer()` は `HASAMI_DICT` が指定するファイルを優先し、未設定なら [辞書の保存先](dictionaries.md#配布辞書) を探す。
+`HASAMI_DATA_DIR` でダウンロード先と検索先をまとめて変えられる。
+手元のファイルを直接使う場合は `hasami.Analyzer("dict/ipadic.hsd")` のようにパスを渡す。
+パスを省略して辞書が見つからない場合は `FileNotFoundError` になる。解析時に自動でダウンロードはしない。
 
 ## 辞書マージ (Python)
 
@@ -56,7 +72,7 @@ print(analyzer.wakachi("東京都に住んでいる"))
 import hasami
 from concurrent.futures import ThreadPoolExecutor
 
-analyzer = hasami.Analyzer("dict/ipadic-neologd.hsd")
+analyzer = hasami.Analyzer()
 analyzer.prewarm()  # 解析で触れる辞書のページを先に読み込む（初回の待ちを避ける）
 
 def tokenize_one(args):

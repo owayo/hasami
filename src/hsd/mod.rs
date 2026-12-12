@@ -90,8 +90,8 @@ impl fmt::Display for DictError {
             DictError::Invalid(m) => write!(f, "{m}"),
             DictError::NotFound(searched) => write!(
                 f,
-                "no dictionary found (searched: {}); run `hasami dict download` to put the recommended \
-                 dictionary in the data directory, or set {} to a .hsd file",
+                "no dictionary found (searched: {}). Run `hasami dict download` or \
+                 `python -m hasami dict download`, or set {} to a .hsd file",
                 searched.join(", "),
                 crate::analyzer::DICT_ENV
             ),

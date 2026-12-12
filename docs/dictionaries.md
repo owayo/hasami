@@ -13,17 +13,18 @@ hasami が読む辞書（`.hsd`）の取り方・置き場所・作り方・形�
 | `ipadic-neologd` | IPAdic + NEologd | 197.3 MB | 新語・固有名詞対応 |
 | `ipadic-neologd-sudachi` | IPAdic + NEologd + SudachiDict | 210.9 MB | **推奨**（最大語彙） |
 
-大きさは v6 形式のローカル再構築値（MB = 1,000,000B）。v6 を含むリリースの公開前にソースから使う場合は、
-`make dict` で辞書も作り直す。v5以前の辞書はv6のリーダーでは読めない。
+大きさは v6 形式のローカル再構築値（MB = 1,000,000B）。v5 以前の辞書は v6 のリーダーでは読めない。
 
-`hasami dict download` は、実行している hasami と同じ版のリリースから辞書を取り、置き場所に置く。
+crates.io と PyPI のパッケージには辞書を含めていない。Rust では `hasami dict download`、Python では
+`python -m hasami dict download` で、実行している hasami と同じ版のリリースから推奨辞書を取得して配置する。
 辞書の形式や repair は版ごとに変わりうるので、既定では版をそろえる。
+以下の `hasami dict` はすべて `python -m hasami dict` としても使える。
 
 ```bash
 hasami dict download                  # 推奨辞書（ipadic-neologd-sudachi）
 hasami dict download ipadic           # 名前を挙げて取る（--all で 3 辞書すべて）
-hasami dict download --tag v26.9.104  # 別の版のリリースから
-hasami dict download --base-url https://mirror.example.com/hasami/v26.9.104   # ミラーから
+hasami dict download --tag v26.12.102 # リリースの版を指定
+hasami dict download --base-url https://mirror.example.com/hasami/v26.12.102   # ミラーから
 hasami dict list                      # 置き場所の辞書と状態（通信しない。--remote でリリースの目録と照合）
 hasami dict path                      # tokenize が --dict なしで使う辞書のパス（-d "$(hasami dict path)"）
 hasami dict install ipadic.hsd.zst    # 手で持ち込んだ辞書を確かめて置く（ネットワークに出られない環境向け）
@@ -34,7 +35,7 @@ hasami dict install ipadic.hsd.zst    # 手で持ち込んだ辞書を確かめ�
   確かめてから、同じディレクトリの一時ファイルを rename して置く。途中で止めても、壊れた辞書を置き場所に残さない。
   圧縮版が HTTP 404 の場合は、その旨を表示して非圧縮版に切り替える。ほかの通信エラーや検証・展開の失敗では
   切り替えない。`--uncompressed` で最初から生の辞書を取る
-- 正しいファイルがすでにあれば通信しない。中身の違うファイル（別の版など）は `--force` を付けたときだけ置き換える
+- 目録を取得して照合し、正しいファイルがすでにあれば辞書は取り直さない。中身の違うファイル（別の版など）は `--force` を付けたときだけ置き換える
   （取得に失敗したら元のファイルを残す）
 - `--json` で結果（置いたパス・大きさ・SHA-256）を JSON で出す。`--quiet` で進み具合と結果を出さない
 - プロキシは環境変数（`HTTPS_PROXY`・`NO_PROXY`）に従う。証明書は OS の証明書ストアで検証する（社内の CA を
@@ -42,7 +43,8 @@ hasami dict install ipadic.hsd.zst    # 手で持ち込んだ辞書を確かめ�
 - `hasami dict install` は、同じディレクトリにリリースの `dictionaries.json` があれば（`--catalog` でも渡せる）
   その大きさと SHA-256 で確かめる。なければ辞書全体を検証する
 
-置き場所（`tokenize` が `--dict` なしで辞書を探し、`hasami dict download` が辞書を置くディレクトリ）は次の順に決まる。
+辞書の保存先は次の順に決まる。`hasami tokenize`、Rust の `Analyzer::load_default()`、Python の `hasami.Analyzer()` は
+辞書のパスを省略すると `HASAMI_DICT` が指定するファイルを優先し、未設定ならこの保存先から辞書を選ぶ。
 複数の辞書があれば、推奨順（ipadic-neologd-sudachi → ipadic-neologd → ipadic → そのほかの名前順）の最初を使う。
 
 1. 環境変数 `HASAMI_DATA_DIR`
@@ -53,7 +55,7 @@ hasami dict install ipadic.hsd.zst    # 手で持ち込んだ辞書を確かめ�
 リリースの添付ファイルは直接取ってもよい（URL は `https://github.com/owayo/hasami/releases/download/<タグ>/<ファイル名>`）。
 
 ```bash
-base=https://github.com/owayo/hasami/releases/download/v26.9.104
+base=https://github.com/owayo/hasami/releases/download/v26.12.102
 mkdir -p ~/.local/share/hasami && cd ~/.local/share/hasami
 curl -fL --remote-name-all "$base/ipadic-neologd-sudachi.hsd" "$base/SHA256SUMS"
 grep ' ipadic-neologd-sudachi.hsd$' SHA256SUMS | sha256sum --check --strict -   # macOS は shasum -a 256 -c

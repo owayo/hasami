@@ -384,9 +384,12 @@ dependencies = [
 name = "hasami-python"
 version = "26.12.102"
 dependencies = [
+ "clap",
  "hasami",
+ "indicatif",
  "pyo3",
  "pyo3-build-config",
+ "serde_json",
 ]
 
 [[package]]
