@@ -53,7 +53,7 @@ download = [
 # 辞書の構築・修復・書き出し（DictBuilder、MeCab 形式 CSV の読み書き、EUC-JP の変換）
 build = ["analyzer", "dep:csv", "dep:encoding_rs"]
 # hasami コマンド
-cli = ["build", "download", "dep:clap", "dep:indicatif", "dep:serde_json", "dep:same-file"]
+cli = ["build", "download", "dep:clap", "dep:indicatif", "dep:serde_json", "dep:same-file", "dep:winapi-util"]
 
 [dependencies]
 memmap2 = { version = "0.9.12", optional = true }
@@ -74,6 +74,9 @@ serde = { version = "1.0.229", features = ["derive"], optional = true }
 # リリースの圧縮版（.hsd.zst）の展開。C のライブラリを使わない実装。中身は SHA-256 で確かめるので、
 # フレームのチェックサム（xxhash）は使わない
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = { version = "0.1.11", optional = true }
 
 [profile.release]
 opt-level = 3

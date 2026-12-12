@@ -314,11 +314,22 @@ fn open_export_file(
         .create(true)
         .truncate(false)
         .open(output)?;
-    if !file.metadata()?.is_file() {
+    // デバイスやパイプはそのまま書く。Windows の NUL では metadata を取得できない。
+    #[cfg(windows)]
+    let regular_file = winapi_util::file::typ(&file)?.is_disk();
+    #[cfg(not(windows))]
+    let regular_file = file.metadata()?.is_file();
+    if !regular_file {
         return Ok(file);
     }
     let destination = same_file::Handle::from_file(file.try_clone()?)?;
-    if destination == *input || destination == same_file::Handle::from_path(dict_path)? {
+    if destination == *input
+        || match same_file::Handle::from_path(dict_path) {
+            Ok(current) => destination == current,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+            Err(e) => return Err(e),
+        }
+    {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "出力先が入力辞書と同じファイルです",
@@ -495,6 +506,13 @@ mod tests {
         std::fs::write(&path, b"original").unwrap();
         let input = same_file::Handle::from_file(std::fs::File::open(&path).unwrap()).unwrap();
         std::fs::rename(&path, &alias).unwrap();
+        // 元のパスが一時的に存在しなくても、別のファイルには書き出せる。
+        let output = dir.path().join("export.txt");
+        open_export_file(&input, &path, &output)
+            .unwrap()
+            .write_all(b"export")
+            .unwrap();
+        assert_eq!(std::fs::read(output).unwrap(), b"export");
         std::fs::write(&path, b"replacement").unwrap();
         for output in [&path, &alias] {
             assert_eq!(
