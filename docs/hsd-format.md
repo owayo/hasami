@@ -1284,3 +1284,38 @@ v6はv1〜v5を明確なエラーで拒否し、上流からの再構築を案�
 独立した設計・実装・採否レビューと、実測5013から最終v6のホットパス一致確認は
 [review.md](measurements/hsd-symmetric-20261105/review.md)に残した。
 指定のai-second-opinion advancedレビューとは区別する。
+
+## 19. 単語コストを8ビットの索引で表せるか（2026-12-12）
+
+通常エントリごとの符号付き16ビットの単語コストを、辞書ごとに1枚の対応表と8ビットの索引で可逆に表す案を調べた。
+対象は `ea1dd15` で読める v26.12.102 の [配布目録](https://github.com/owayo/hasami/releases/download/v26.12.102/dictionaries.json)。
+3辞書とも圧縮前後のサイズと SHA-256 を目録に照合した。通常エントリは全件4バイト形式。未知語は集計対象外とした。
+
+| 辞書 | 完成ファイル（B） | 通常エントリ | 異なるコスト | 頻度上位256値に収まる件数 | 割合 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ipadic | 15,714,338 | 390,861 | 9,116 | 300,826 | 76.96% |
+| ipadic-neologd | 196,608,226 | 4,599,463 | 33,532 | 3,417,288 | 74.30% |
+| ipadic-neologd-sudachi | 210,826,018 | 4,999,508 | 44,509 | 3,585,141 | 71.71% |
+
+最も種類の少ない ipadic でも256種類を超えるため、この案は元のコストを復元できない。HSD v6を維持した。
+独立した Codex レビューでも素性オフセットの件数と突き合わせ、全辞書で同じ集計値を得た。
+例外値を退避する方式やブロックごとに別の表を持つ方式を検討する場合は、表と索引の容量、アクセス回数を含めて測る必要がある。
+今回は新形式の実装・再構築を行っておらず、新形式での解析速度・RSS・圧縮サイズは未計測。
+
+次の集計は v26.12.102 の配布辞書を置いたディレクトリで実行できる。
+
+```python
+import collections
+import pathlib
+import struct
+
+for path in sorted(pathlib.Path(".").glob("*.hsd")):
+    data = path.read_bytes()
+    magic, version, flags, count = struct.unpack_from("<8sIII", data)
+    assert magic == b"HSMDICT\x00" and version == 6 and flags & 2
+    sections = struct.iter_unpack("<IIQQ", data[64:64 + count * 24])
+    offset, length = next((o, n) for section, _, o, n in sections if section == 6)
+    entries = struct.iter_unpack("<Hh", memoryview(data)[offset:offset + length])
+    costs = collections.Counter(cost for _, cost in entries)
+    print(path.name, costs.total(), len(costs), sum(n for _, n in costs.most_common(256)))
+```
