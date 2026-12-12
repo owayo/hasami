@@ -425,15 +425,19 @@ pub enum Verification {
 
 /// `path` のファイルを配布辞書の大きさと SHA-256 で確かめる。大きさが違えばハッシュを計算しない
 pub fn verify(path: &Path, dict: &DistributedDict) -> io::Result<Verification> {
+    verify_content(path, dict.size, &dict.sha256)
+}
+
+fn verify_content(path: &Path, size: u64, sha256: &str) -> io::Result<Verification> {
     let metadata = match fs::metadata(path) {
         Ok(metadata) => metadata,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Verification::Missing),
         Err(e) => return Err(e),
     };
-    if !metadata.is_file() || metadata.len() != dict.size {
+    if !metadata.is_file() || metadata.len() != size {
         return Ok(Verification::Differs);
     }
-    Ok(if sha256_file(path)? == dict.sha256 {
+    Ok(if sha256_file(path)? == sha256 {
         Verification::Verified
     } else {
         Verification::Differs
@@ -731,32 +735,34 @@ fn download_with_events(
         Some(c) => format!("{base_url}/{}", c.file),
         None => format!("{base_url}/{}", dict.file),
     };
-    let placed = place(
-        dir,
-        &dict.file,
-        |out| match compressed {
-            Some(c) => receive_compressed(agent, &from, c, dict, out, progress),
-            None => receive(agent, &from, dict, out, progress),
-        },
-        |part, ()| check_loadable(part, &from),
-    );
-    let placed = match placed {
+    let fetch =
+        |url: &str, compressed: Option<&CompressedFile>, progress: &mut dyn FnMut(u64, u64)| {
+            place(
+                dir,
+                &dict.file,
+                &dict.name,
+                options.force,
+                |out| {
+                    match compressed {
+                        Some(c) => receive_compressed(agent, url, c, dict, out, progress),
+                        None => receive(agent, url, dict, out, progress),
+                    }?;
+                    Ok(dict.sha256.as_str())
+                },
+                |part| check_loadable(part, url),
+            )
+        };
+    match fetch(&from, compressed, progress) {
         Err(DownloadError::Status { status: 404, .. }) if compressed.is_some() => {
             let raw = format!("{base_url}/{}", dict.file);
             events(DownloadEvent::UncompressedFallback {
                 compressed_url: from,
                 uncompressed_url: raw.clone(),
             });
-            place(
-                dir,
-                &dict.file,
-                |out| receive(agent, &raw, dict, out, progress),
-                |part, ()| check_loadable(part, &raw),
-            )?
+            fetch(&raw, None, progress)
         }
-        result => result?,
-    };
-    Ok(Outcome::Downloaded(placed))
+        result => result,
+    }
 }
 
 /// 書き込みの失敗と、それ以外の失敗（書き込みの失敗は、一時ファイルのパスを添えて [`place`] がエラーにする）
@@ -772,15 +778,17 @@ impl From<DownloadError> for Failure {
 }
 
 /// `dir` の一時ファイルに `write` で書き、`check` で確かめてから `<dir>/<file>` に rename で置く
-/// （`check` は `write` が返した値も受け取る）
+/// 既存ファイルを置換しない場合は、競合した相手の内容を `write` が返した SHA-256 と照合する。
 ///
 /// 失敗したら（エラーでもパニックでも）一時ファイルは drop で消え、置き場所にある既存のファイルには触れない。
-fn place<T>(
+fn place<T: AsRef<str>>(
     dir: &Path,
     file: &str,
+    name: &str,
+    force: bool,
     write: impl FnOnce(&mut File) -> Result<T, Failure>,
-    check: impl FnOnce(&Path, T) -> Result<(), DownloadError>,
-) -> Result<PathBuf, DownloadError> {
+    check: impl FnOnce(&Path) -> Result<(), DownloadError>,
+) -> Result<Outcome, DownloadError> {
     let prefix = part_prefix(file);
     let mut builder = tempfile::Builder::new();
     builder.prefix(&prefix).suffix(PART_SUFFIX);
@@ -801,7 +809,7 @@ fn place<T>(
         path: path.to_path_buf(),
         source,
     };
-    let value = match write(part.as_file_mut()) {
+    let sha256 = match write(part.as_file_mut()) {
         Ok(value) => value,
         Err(Failure::Write(e)) => return Err(write_error(part.path(), e)),
         Err(Failure::Other(e)) => return Err(e),
@@ -811,13 +819,44 @@ fn place<T>(
         .and_then(|()| part.as_file().sync_all())
         .map_err(|e| write_error(part.path(), e))?;
     // 読んだ辞書（ファイルの mmap）は置き換えの前に捨てる（Windows では開いたままのファイルを rename できない）
-    check(part.path(), value)?;
+    check(part.path())?;
     let path = dir.join(file);
-    part.persist(&path).map_err(|e| DownloadError::Persist {
-        path: path.clone(),
-        source: e.error,
-    })?;
-    Ok(path)
+    let result = if force {
+        part.persist(&path)
+    } else {
+        part.persist_noclobber(&path)
+    };
+    match result {
+        Ok(_) => Ok(Outcome::Downloaded(path)),
+        Err(e) if !force && e.error.kind() == io::ErrorKind::AlreadyExists => {
+            let size = e
+                .file
+                .as_file()
+                .metadata()
+                .map_err(|err| write_error(e.file.path(), err))?
+                .len();
+            match verify_content(&path, size, sha256.as_ref()).map_err(|source| {
+                DownloadError::Inspect {
+                    path: path.clone(),
+                    source,
+                }
+            })? {
+                Verification::Verified => Ok(Outcome::Present(path)),
+                Verification::Differs => Err(DownloadError::Differs {
+                    path,
+                    name: name.to_string(),
+                }),
+                Verification::Missing => Err(DownloadError::Persist {
+                    path,
+                    source: e.error,
+                }),
+            }
+        }
+        Err(e) => Err(DownloadError::Persist {
+            path,
+            source: e.error,
+        }),
+    }
 }
 
 /// 辞書として読めること（形式の版が合うこと）を確かめる
@@ -1243,9 +1282,11 @@ pub fn install(
     let input = File::open(file).map_err(open)?;
     let input_size = input.metadata().map_err(open)?.len();
     let limit = dict.map_or(u64::MAX, |d| d.size);
-    let placed = place(
+    place(
         dir,
         &target,
+        dict.map_or(target.as_str(), |d| &d.name),
+        force,
         |out| {
             let mut noop = |_: u64, _: u64| {};
             let mut input = Tee::new(input, input_size, &mut noop);
@@ -1265,23 +1306,15 @@ pub fn install(
             }
             Ok(sha256)
         },
-        |part, sha256| match dict {
+        |part| match dict {
             Some(_) => check_loadable(part, &from),
-            None => check_verified(part, &from, &path, &sha256, force),
+            None => check_verified(part, &from),
         },
-    )?;
-    Ok(Outcome::Downloaded(placed))
+    )
 }
 
-/// 大きさと SHA-256 の分からない辞書を、全体を検証して確かめる。置き場所に中身の違うファイルがあれば、
-/// `force` でなければ置き換えない（同じ中身なら置き換えても変わらない）
-fn check_verified(
-    part: &Path,
-    from: &str,
-    path: &Path,
-    sha256: &str,
-    force: bool,
-) -> Result<(), DownloadError> {
+/// 目録のない辞書を全件検証する。
+fn check_verified(part: &Path, from: &str) -> Result<(), DownloadError> {
     let not_dictionary = |e: crate::DictError| DownloadError::NotDictionary {
         from: from.to_string(),
         reason: e.to_string(),
@@ -1290,22 +1323,6 @@ fn check_verified(
         .map_err(not_dictionary)?
         .verify()
         .map_err(not_dictionary)?;
-    if !force && path.exists() {
-        let existing = sha256_file(path).map_err(|source| DownloadError::Inspect {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        if existing != sha256 {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            return Err(DownloadError::Differs {
-                path: path.to_path_buf(),
-                name,
-            });
-        }
-    }
     Ok(())
 }
 

@@ -25,8 +25,8 @@ hasami = { package = "hasami-nlp", version = "26", default-features = false, fea
 | `analyzer` | 解析（`Analyzer`・`Dictionary`・`Token`・品詞の正規化、辞書を埋め込む `include_hsd!`）、Rust から呼べる `hasami::ffi` | memmap2, bytemuck |
 | `c-api` | C からリンクするため `hasami::ffi` の関数を固定名で公開する（`analyzer` を含む） | なし |
 | `download` | リリースの配布辞書の取得（`hasami::download`。`analyzer` を含む） | ureq（rustls）, sha2, tempfile, serde, serde_json, ruzstd |
-| `build` | 辞書の構築・修復・書き出し（`DictBuilder`、`write_lexicon_csv`。`analyzer` を含む） | csv, encoding_rs, glob |
-| `cli` | `hasami` コマンド（`build` と `download` を含む） | clap, indicatif, serde_json |
+| `build` | 辞書の構築・修復・書き出し（`DictBuilder`、`write_lexicon_csv`。`analyzer` を含む） | csv, encoding_rs |
+| `cli` | `hasami` コマンド（`build` と `download` を含む） | clap, indicatif, serde_json, same-file |
 
 既定は `cli`（`cargo install` やこのリポジトリでのビルドで CLI が使える）。
 
@@ -73,6 +73,7 @@ match analyzer.try_tokenize("東京都に住んでいる") {
 明確な面積構文のカタカナ数量では、数詞の原形は検証したASCII整数、単位の原形は「平方メートル」とし、
 表層形・UTF-8範囲は元入力を保持する。適用範囲とコストの扱いは [解析の仕組み](architecture.md#読みと字幅) を参照。
 
+開いたファイルから辞書を mmap するには `Dictionary::from_file(&file)` を使う。辞書の使用中にパスを新しいファイルへ差し替えても、開いた辞書は元の内容を参照する。
 辞書は mmap で読み込むので、読み込み中の辞書ファイルを書き換えたり切り詰めたりしてはいけない。
 辞書を差し替えるときは別名で書いてから rename する（`hasami build` / `merge` / `repair` の出力はそうしている）。
 

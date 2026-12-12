@@ -1155,8 +1155,13 @@ mod with_dictionaries {
         let outcome = install(&zst, None, dir.path(), false).unwrap();
         assert_eq!(outcome.path(), dir.path().join("test.hsd"));
         assert_eq!(fs::read(outcome.path()).unwrap(), bytes);
-        // 同じ中身なら置き直してよい。違う中身は force がなければ置き換えない
-        assert!(install(&raw, None, dir.path(), false).is_ok());
+        // 目録がなくても同じ中身は置き直さない。
+        for input in [&raw, &zst] {
+            assert_eq!(
+                install(input, None, dir.path(), false).unwrap(),
+                Outcome::Present(dir.path().join("test.hsd"))
+            );
+        }
         let other = src.path().join("other").join("test.hsd");
         fs::create_dir(other.parent().unwrap()).unwrap();
         fs::write(&other, dictionary_bytes(&[("犬", "名詞,一般,*,*")])).unwrap();
@@ -1166,6 +1171,39 @@ mod with_dictionaries {
         assert!(install(&other, None, dir.path(), true).is_ok());
         assert_ne!(fs::read(dir.path().join("test.hsd")).unwrap(), bytes);
         assert!(parts(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_file_created_during_download_is_preserved() {
+        let bytes = sample_bytes();
+        let dict = distributed("test", &bytes);
+        for identical in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(&dict.file);
+            let winner: &[u8] = if identical { &bytes } else { b"existing" };
+            let result = place(
+                dir.path(),
+                &dict.file,
+                &dict.name,
+                false,
+                |out| {
+                    out.write_all(&bytes).map_err(Failure::Write)?;
+                    Ok(&dict.sha256)
+                },
+                |_| {
+                    // 初回の存在確認と最終配置の間に別の呼び出しが配置を終えた状態を作る。
+                    fs::write(&path, winner).unwrap();
+                    Ok(())
+                },
+            );
+            if identical {
+                assert_eq!(result.unwrap(), Outcome::Present(path.clone()));
+            } else {
+                assert!(matches!(result, Err(DownloadError::Differs { .. })));
+            }
+            assert_eq!(fs::read(path).unwrap(), winner);
+            assert!(parts(dir.path()).is_empty());
+        }
     }
 
     #[test]

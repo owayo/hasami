@@ -239,7 +239,8 @@ fn cmd_bench_file(dict_path: &Path, file: &Path, passes: usize) -> io::Result<()
 }
 
 fn cmd_export_sentence_exceptions(dict_path: &Path, output: Option<&Path>) -> io::Result<()> {
-    let dict = Dictionary::load(dict_path)?;
+    let input = same_file::Handle::from_file(std::fs::File::open(dict_path)?)?;
+    let dict = Dictionary::from_file(input.as_file())?;
     let mut candidates = Vec::new();
     let surface_count = dict.for_each_surface(|surface| {
         // 字幅を畳んでも文末記号かどうかは変わらない。候補だけを複製する。
@@ -290,7 +291,7 @@ fn cmd_export_sentence_exceptions(dict_path: &Path, output: Option<&Path>) -> io
         text.push('\n');
     }
     match output {
-        Some(path) => std::fs::write(path, text)?,
+        Some(path) => open_export_file(&input, dict_path, path)?.write_all(text.as_bytes())?,
         None => io::stdout().lock().write_all(text.as_bytes())?,
     }
     eprintln!(
@@ -302,12 +303,38 @@ fn cmd_export_sentence_exceptions(dict_path: &Path, output: Option<&Path>) -> io
     Ok(())
 }
 
+/// 出力先を切り詰める前に、開いたファイルが入力辞書の別名でないことを確かめる。
+fn open_export_file(
+    input: &same_file::Handle,
+    dict_path: &Path,
+    output: &Path,
+) -> io::Result<std::fs::File> {
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(output)?;
+    if !file.metadata()?.is_file() {
+        return Ok(file);
+    }
+    let destination = same_file::Handle::from_file(file.try_clone()?)?;
+    if destination == *input || destination == same_file::Handle::from_path(dict_path)? {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "出力先が入力辞書と同じファイルです",
+        ));
+    }
+    file.set_len(0)?;
+    Ok(file)
+}
+
 fn cmd_export(dict_path: &Path, output: Option<&Path>) -> io::Result<()> {
     let start = Instant::now();
-    let dict = Dictionary::load(dict_path)?;
+    let input = same_file::Handle::from_file(std::fs::File::open(dict_path)?)?;
+    let dict = Dictionary::from_file(input.as_file())?;
     let count = match output {
         Some(path) => {
-            let file = std::fs::File::create(path)?;
+            let file = open_export_file(&input, dict_path, path)?;
             hasami::dict::write_lexicon_csv(&dict, io::BufWriter::new(file))?
         }
         // `| head` などで読み手が先に閉じたら、そこで静かに終える
@@ -419,6 +446,71 @@ mod tests {
         cmd_export_sentence_exceptions(&path, Some(&output)).unwrap();
         let text = std::fs::read_to_string(output).unwrap();
         assert!(text.ends_with("# 件数: 3 語（辞書の 6 表層形から抽出）\nA⁈\n話．\n語!\n"));
+    }
+
+    #[test]
+    fn both_exports_preserve_the_input_and_its_hard_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.hsd");
+        let alias = dir.path().join("alias");
+        let mut builder = hasami::dict::DictBuilder::new();
+        builder.add_entry(hasami::DictEntry {
+            surface: "語".into(),
+            ..Default::default()
+        });
+        builder
+            .write_hsd(&path, &Default::default(), |_, _| {})
+            .unwrap();
+        std::fs::hard_link(&path, &alias).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        for output in [&path, &alias] {
+            for export in [cmd_export, cmd_export_sentence_exceptions] {
+                assert_eq!(
+                    export(&path, Some(output)).unwrap_err().kind(),
+                    io::ErrorKind::InvalidInput
+                );
+                assert_eq!(std::fs::read(&path).unwrap(), before);
+            }
+        }
+    }
+
+    #[test]
+    fn export_protects_both_files_after_dictionary_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.hsd");
+        let alias = dir.path().join("original.hsd");
+        std::fs::write(&path, b"original").unwrap();
+        let input = same_file::Handle::from_file(std::fs::File::open(&path).unwrap()).unwrap();
+        std::fs::rename(&path, &alias).unwrap();
+        std::fs::write(&path, b"replacement").unwrap();
+        for output in [&path, &alias] {
+            assert_eq!(
+                open_export_file(&input, &path, output).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+        }
+        assert_eq!(std::fs::read(alias).unwrap(), b"original");
+        assert_eq!(std::fs::read(path).unwrap(), b"replacement");
+    }
+
+    #[test]
+    fn csv_directory_names_are_literal_and_files_are_sorted() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("辞書[新版]");
+        let other = dir.path().join("辞書新");
+        std::fs::create_dir(&input).unwrap();
+        std::fs::create_dir(&other).unwrap();
+        for (path, word) in [
+            (input.join("b.csv"), "乙"),
+            (input.join("a.csv"), "甲"),
+            (other.join("a.csv"), "別"),
+        ] {
+            std::fs::write(path, format!("{word},0,0,1,名詞,一般,*,*,*,*,{word},*,*\n")).unwrap();
+        }
+        let mut builder = hasami::dict::DictBuilder::new();
+        builder.add_csv_dir(&input).unwrap();
+        let words: Vec<_> = builder.entries().iter().map(|e| &*e.surface).collect();
+        assert_eq!(words, ["甲", "乙"]);
     }
 
     #[test]

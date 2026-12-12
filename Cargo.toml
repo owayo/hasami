@@ -20,7 +20,7 @@ license = "MIT AND NAIST-2003 AND Apache-2.0 AND BSD-3-Clause"
 repository = "https://github.com/owayo/hasami"
 rust-version = "1.98"
 # 配布辞書は GitHub Releases で配る。crate にはソース・テストと配布に必要な文書だけを入れる。
-include = ["/src/**", "/tests/**", "/build.rs", "/Cargo.lock", "/README.md", "/LICENSE", "/LICENSE-APACHE-2.0", "/THIRD_PARTY_LICENSES.md"]
+include = ["/include/hasami.h", "/src/**", "/tests/**", "/build.rs", "/Cargo.lock", "/README.md", "/LICENSE", "/LICENSE-APACHE-2.0", "/THIRD_PARTY_LICENSES.md"]
 
 [lib]
 name = "hasami"
@@ -51,16 +51,16 @@ download = [
   "dep:ruzstd",
 ]
 # 辞書の構築・修復・書き出し（DictBuilder、MeCab 形式 CSV の読み書き、EUC-JP の変換）
-build = ["analyzer", "dep:csv", "dep:encoding_rs", "dep:glob"]
+build = ["analyzer", "dep:csv", "dep:encoding_rs"]
 # hasami コマンド
-cli = ["build", "download", "dep:clap", "dep:indicatif", "dep:serde_json"]
+cli = ["build", "download", "dep:clap", "dep:indicatif", "dep:serde_json", "dep:same-file"]
 
 [dependencies]
 memmap2 = { version = "0.9.12", optional = true }
 bytemuck = { version = "1.25.2", features = ["derive"], optional = true }
 csv = { version = "1.4.0", optional = true }
 encoding_rs = { version = "0.8.44", optional = true }
-glob = { version = "0.3.4", optional = true }
+same-file = { version = "1.0.6", optional = true }
 clap = { version = "4.6.10", features = ["derive"], optional = true }
 indicatif = { version = "0.18.6", optional = true }
 serde_json = { version = "1.0.154", optional = true }
