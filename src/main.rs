@@ -475,6 +475,19 @@ mod tests {
     }
 
     #[test]
+    fn export_to_null_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.hsd");
+        std::fs::write(&path, b"input").unwrap();
+        let input = same_file::Handle::from_path(&path).unwrap();
+        let output = Path::new(if cfg!(windows) { "NUL" } else { "/dev/null" });
+        open_export_file(&input, &path, output)
+            .unwrap()
+            .write_all(b"output")
+            .unwrap();
+    }
+
+    #[test]
     fn export_protects_both_files_after_dictionary_replacement() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sample.hsd");
