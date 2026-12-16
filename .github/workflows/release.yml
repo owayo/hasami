@@ -86,7 +86,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.update-dictionary-sources.outputs.source_ref || github.sha }}
           fetch-depth: ${{ inputs.resume_current_tag && '0' || '1' }}
@@ -217,7 +217,7 @@ jobs:
       - name: Keep LF line endings
         run: git config --global core.autocrlf false
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare-release.outputs.tag }}
           persist-credentials: false
@@ -265,7 +265,7 @@ jobs:
             "$py" hasami-python/tests/test_wheel.py
           fi
 
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4'
       - name: Package the CLI as a platform gem
@@ -287,7 +287,7 @@ jobs:
             gem install --local --no-document --install-dir "$RUNNER_TEMP/test-gems" dist/*.gem
             GEM_HOME="$RUNNER_TEMP/test-gems" ruby -rrubygems -e 'load Gem.bin_path("hasami-nlp", "hasami")' -- --version | tr -d '\r' | grep -Fx "hasami $VERSION"
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-${{ matrix.target }}
           path: dist/
@@ -316,7 +316,7 @@ jobs:
           fi
 
       # archive: false で添付のファイルをそのまま上げる（artifact の名前はファイル名になる）
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ steps.package.outputs.asset }}
           archive: false
@@ -348,19 +348,19 @@ jobs:
       # archive: false で上げた Windows の ZIP も、既定では自動展開される。
       # 配布用アーカイブはそのまま取り、辞書の artifact だけ別に展開する。
       - name: Download binary archives
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: hasami-*
           path: artifacts/binaries
           skip-decompress: true
 
       - name: Download dictionaries
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dictionaries
           path: artifacts/dictionaries
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: packages-*
           path: packages
@@ -430,7 +430,7 @@ jobs:
 
       # タイトルはタグ名だけ。本文は導入と辞書の手順で、変更点は generate_release_notes が後ろに足す
       - name: Create the release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ needs.prepare-release.outputs.tag }}
           name: ${{ needs.prepare-release.outputs.tag }}
@@ -510,7 +510,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare-release.outputs.tag }}
           persist-credentials: false
@@ -537,7 +537,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4'
       - name: Download and check release gems
@@ -547,7 +547,7 @@ jobs:
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.gem' --pattern SHA256SUMS --dir dist
           (cd dist && sha256sum --check --ignore-missing --strict SHA256SUMS)
-      - uses: rubygems/configure-rubygems-credentials@v2.2.0
+      - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
         with:
           owner: ${{ vars.RUBYGEMS_OWNER_ID }}
       - name: Push the platform gems
@@ -578,7 +578,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare-release.outputs.tag }}
           persist-credentials: false
@@ -610,7 +610,7 @@ jobs:
         env:
           TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: if [[ -n "$TOKEN" ]]; then echo 'available=true' >> "$GITHUB_OUTPUT"; fi
-      - uses: rust-lang/crates-io-auth-action@v1.0.6
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         if: steps.package.outputs.published != 'true' && steps.bootstrap.outputs.available != 'true'
         id: auth
       - name: Publish hasami-nlp
@@ -632,7 +632,7 @@ jobs:
     steps:
       - name: Create a token scoped to Kotonoha Actions
         id: kotonoha-token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.KOTONOHA_APP_CLIENT_ID }}
           private-key: ${{ secrets.KOTONOHA_APP_PRIVATE_KEY }}

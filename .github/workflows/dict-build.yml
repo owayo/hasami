@@ -47,7 +47,7 @@ jobs:
     timeout-minutes: 60
     steps:
       # dispatch では inputs.ref が空になり、選んだブランチを取る
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           lfs: false
@@ -68,7 +68,7 @@ jobs:
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
       - name: Checkout private dictionary inputs
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ steps.dictionary.outputs.repository }}
           ref: ${{ steps.dictionary.outputs.ref }}
@@ -82,7 +82,7 @@ jobs:
 
       - name: Download updated dictionary sources
         if: ${{ inputs.sources_artifact != '' }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.sources_artifact }}
           path: scripts
@@ -147,7 +147,7 @@ jobs:
       # 失敗したジョブを再実行したときは、前の試行で上げた同じ名前の artifact を置き換える
       - name: Upload dictionaries
         id: upload
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dictionaries
           path: |
@@ -190,7 +190,7 @@ jobs:
 
       - name: Upload validated source update
         if: ${{ inputs.update_exceptions }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dictionary-source-update
           path: |

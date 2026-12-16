@@ -34,7 +34,7 @@ jobs:
     name: Dictionary source and input tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-mise
@@ -65,7 +65,7 @@ jobs:
       # mise.toml にツールを足したら、make ci で使わないものはここにも足す
       MISE_DISABLE_TOOLS: python,aqua:astral-sh/uv,github:PyO3/maturin
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -75,7 +75,7 @@ jobs:
           tools: rust
 
       # target/ と ~/.cargo のキャッシュ（鍵に rustc の版が入るので、mise.toml の rust を上げると作り直す）
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - run: make setup
       - run: make ci
@@ -106,7 +106,7 @@ jobs:
       - name: Keep LF line endings
         run: git config --global core.autocrlf false
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -116,7 +116,7 @@ jobs:
           tools: rust
 
       # macOS の 2 行は同じランナーの OS なので、target で鍵を分ける（分けないと片方の成果物しか保存されない）
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}
 
