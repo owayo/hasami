@@ -8,8 +8,9 @@ Rust製の日本語形態素解析エンジン。外部エンジン（MeCab等�
 - **ツールの版**: `mise.toml` で固定（Rust 1.98.1（minimal + clippy・rustfmt・rust-src）・Python 3.13・uv・maturin）。
   `eval/` の uv も mise の Python を使う（`UV_PYTHON_PREFERENCE=only-system`）。
   版ファイル（.python-version など）や cargo install / pip install で入れない。CI は `.github/actions/setup-mise`
-  （jdx/mise-action@v4 に `minimum_release_age: 14d` と `cache: false` を渡す。mise 自身の版は書かず、公開から 14 日たった
-  最新の版になる）でジョブに要るツールだけを入れる。`make ci` を回す
+  （jdx/mise-action の v5 をコミット SHA で固定し、`minimum_release_age: 14d` と `cache: false` を渡す。mise 自身の版は書かず、
+  公開から 14 日たった最新の版になる。GitHub のトークンはこのアクションの中でだけ使われるので、GitHub から取るツール
+  （`aqua:`・`github:`）は `tools` に挙げてここで入れる）でジョブに要るツールだけを入れる。`make ci` を回す
   Quality ジョブは、`mise exec` が mise.toml の全ツールを入れないよう `MISE_DISABLE_TOOLS` で Rust 以外を外す
   （名前は mise.toml の書き方のまま。`uv` のような短い名前は効かない）。workflow の env は `MISE_LOCKED=1`。版は公開から
   14 日たったものを選び、変えたら `MISE_GITHUB_TOKEN=$(gh auth token) mise lock --platform linux-x64,linux-arm64,macos-arm64,macos-x64,windows-x64`

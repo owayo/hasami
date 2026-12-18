@@ -222,17 +222,6 @@ jobs:
           ref: ${{ needs.prepare-release.outputs.tag }}
           persist-credentials: false
 
-      # Rebuilding an older tag also checks out its original setup-mise action.
-      - name: Install unzip when resuming an older Windows build
-        if: runner.os == 'Windows' && inputs.resume_current_tag
-        shell: pwsh
-        run: |
-          if (-not (Get-Command unzip.exe -ErrorAction SilentlyContinue)) {
-            choco install unzip --version=6.0.0.20250209 --yes --no-progress
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            Get-Command unzip.exe -ErrorAction Stop
-          }
-
       # ビルドのキャッシュ（rust-cache）は使わない。配布物を作るジョブがキャッシュを読むと、キャッシュを
       # 書けるほかのジョブの汚染が配布物に入る。Rust の版は mise.toml で固定する（ci.yml の build と同じ）
       - uses: ./.github/actions/setup-mise
