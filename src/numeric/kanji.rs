@@ -20,20 +20,69 @@ fn digit(c: char) -> Option<u64> {
     .then(|| super::digit(c).unwrap())
 }
 
+/// 位（万・億・兆）で区切った 1 組の位取りの数字列（1〜4 桁、先頭は〇でない）の値
+fn group(digits: &str, min: usize) -> Option<u64> {
+    let mut value = 0u64;
+    let mut count = 0usize;
+    for c in digits.chars() {
+        let n = digit(c)?;
+        if count == 0 && n == 0 {
+            return None;
+        }
+        count += 1;
+        value = value * 10 + n;
+    }
+    (min..=4).contains(&count).then_some(value)
+}
+
+/// 位取りの数字列に万・億・兆を添えた数詞の値。〇を含む並びだけを数量と見なす。
+///
+/// 位が末尾に 1 つだけの形（五〇〇〇万）のほか、位を重ねた形（一億五〇〇〇万）と、位の後ろに
+/// 位取りの数字列が残る形（一万五〇〇〇）を読む。位は大きい順に 1 回ずつ。位の後ろに 1 字だけ残る
+/// 並び（一〇万二）は、続く千・百と合わせた位付きの数の途中かもしれないので読まない。
 fn scaled_value(raw: &str) -> Option<u64> {
-    let (digits, scale) = raw
-        .strip_suffix('万')
-        .map(|n| (n, 10_000))
-        .or_else(|| raw.strip_suffix('億').map(|n| (n, 100_000_000)))?;
-    if !digits.contains(['〇', '零']) {
+    if !raw.contains(['〇', '零']) {
         return None;
     }
-    let n = value(digits)?.checked_mul(scale)?;
-    (n < 10_000_000_000_000_000).then_some(n)
+    let limit = 10_000_000_000_000_000;
+    let single = raw
+        .strip_suffix('万')
+        .map(|n| (n, 10_000))
+        .or_else(|| raw.strip_suffix('億').map(|n| (n, 100_000_000)));
+    if let Some((digits, scale)) = single
+        && !digits.contains(['万', '億', '兆'])
+    {
+        let n = value(digits)?.checked_mul(scale)?;
+        return (n < limit).then_some(n);
+    }
+    let (mut total, mut rest, mut last) = (0u64, raw, u64::MAX);
+    loop {
+        let digits = rest.len() - rest.trim_start_matches(|c| digit(c).is_some()).len();
+        let (segment, tail) = rest.split_at(digits);
+        let Some(c) = tail.chars().next() else {
+            if !segment.is_empty() {
+                total = total.checked_add(group(segment, 2)?)?;
+            }
+            break;
+        };
+        let scale = match c {
+            '兆' => 1_000_000_000_000,
+            '億' => 100_000_000,
+            '万' => 10_000,
+            _ => return None,
+        };
+        if scale >= last {
+            return None;
+        }
+        last = scale;
+        total = total.checked_add(group(segment, 1)?.checked_mul(scale)?)?;
+        rest = &tail[c.len_utf8()..];
+    }
+    (last != u64::MAX && total < limit).then_some(total)
 }
 
 fn value(raw: &str) -> Option<u64> {
-    if raw.ends_with(['万', '億']) {
+    if raw.contains(['万', '億', '兆']) {
         return scaled_value(raw);
     }
     if raw == "二十" {
@@ -225,10 +274,30 @@ pub(super) fn number_starts(
             end = i + c.len_utf8();
             chars.next();
         }
-        if input[end..].starts_with(['万', '億']) {
-            let next_end = end + 3;
-            if scaled_value(&input[start..next_end]).is_some() {
-                end = next_end;
+        // 万・億・兆を挟む位取り（五〇〇〇万、一億五〇〇〇万、一万五〇〇〇）は、値として読める最長の
+        // 範囲を 1 つの数詞にする。読めない並び（一億二千万の「一億二」）では数字列だけに戻る。
+        let mut probe = end;
+        let mut scaled_end = None;
+        while input[probe..].starts_with(['万', '億', '兆']) {
+            probe += 3;
+            if scaled_value(&input[start..probe]).is_some() {
+                scaled_end = Some(probe);
+            }
+            let digits = input[probe..].len()
+                - input[probe..]
+                    .trim_start_matches(|c| digit(c).is_some())
+                    .len();
+            if digits == 0 {
+                break;
+            }
+            probe += digits;
+            if scaled_value(&input[start..probe]).is_some() {
+                scaled_end = Some(probe);
+            }
+        }
+        if let Some(scaled_end) = scaled_end {
+            end = scaled_end;
+            while chars.peek().is_some_and(|&(i, _)| i < end) {
                 chars.next();
             }
         }
@@ -240,8 +309,11 @@ pub(super) fn number_starts(
         }
         let year_suffix = punctuated_year_suffix(&input[..start], raw, &input[end..]);
         if value(raw).is_some()
-            // ゼロのない二字列は「二、三」のような概数と区別できない。
-            && (raw.contains(['〇', '零']) || raw.chars().count() >= 3 || pair2_global(raw, &input[end..]))
+            // ゼロのない二字列は「二、三」のような概数と区別できない。世紀は概数にならない（一九世紀）。
+            && (raw.contains(['〇', '零'])
+                || raw.chars().count() >= 3
+                || pair2_global(raw, &input[end..])
+                || input[end..].starts_with("世紀"))
             && (!identifier_prefix(&input[..start])
                 || (pair2_global(raw, &input[end..]) && pair2_comma_prefix(&input[..start]))
                 || year_suffix.is_some())
@@ -272,7 +344,30 @@ fn number_token(t: &Token) -> bool {
     pos_has(&t.pos, "名詞,数")
         && !t.surface.is_empty()
         && (t.surface.chars().all(|c| digit(c).is_some())
-            || matches!(t.surface.as_ref(), "十" | "二十" | "万" | "億"))
+            || matches!(t.surface.as_ref(), "十" | "二十" | "万" | "億" | "兆"))
+}
+
+/// 万・億で終わる数詞に直結し、音便を起こさず読みが 1 つに決まる単位（通貨・個数・重さ・年数）
+fn plain_unit(suffix: &Token) -> bool {
+    if !pos_has(&suffix.pos, "名詞,接尾,助数詞") {
+        return false;
+    }
+    let reading = match suffix.surface.as_ref() {
+        "円" | "エン" => "エン",
+        "ドル" => "ドル",
+        "ユーロ" => "ユーロ",
+        "ポンド" => "ポンド",
+        "ウォン" => "ウォン",
+        "トン" => "トン",
+        "台" => "ダイ",
+        "株" => "カブ",
+        "枚" => "マイ",
+        "部" => "ブ",
+        "名" => "メイ",
+        "年" => "ネン",
+        _ => return false,
+    };
+    super::has_reading(suffix, &[reading])
 }
 
 fn quantity(t: &Token, unit: impl Fn(&str) -> bool) -> bool {
@@ -300,39 +395,47 @@ fn candidate<'a>(
     let raw = input.get(first.start.checked_sub(offset)?..last.end.checked_sub(offset)?)?;
     let value = value(raw)?;
     let scaled = scaled_value(raw).is_some();
-    // 明示された万・億で終わる数詞は元入力の末尾だけ認可する。
-    // 切り出したチャンクの末尾では認可せず、位を伴わない裸の数字列は変更しない。
-    if scaled
-        && range.end == out.len()
-        && last.end == plan.input_end()
-        && !(range.len() == 1 && first.is_known)
-        && !protected
-            .iter()
-            .any(|p| p.start < last.end && first.start < p.end)
-        && out[range.clone()].iter().all(|t| {
-            let (Some(start), Some(end)) = (t.start.checked_sub(offset), t.end.checked_sub(offset))
-            else {
-                return false;
-            };
-            input.get(start..end) == Some(t.surface.as_ref())
-                && t.is_uninflected()
-                && standard_kanji_readings(&t.surface, &t.reading, &t.pronunciation)
-                && super::numeral_value(std::iter::once(t.surface.as_ref())).is_some_and(|n| {
-                    super::numeral_value(std::iter::once(t.base_form.as_ref())) == Some(n)
-                })
-        })
-    {
+    // 単位を伴わない万・億の数詞は、元入力の末尾か、助詞・句読点が続くときだけ認可する
+    // （一〇〇〇万を超える、三〇〇〇万の人口）。切り出したチャンクの末尾では認可せず、
+    // 位を伴わない裸の数字列は変更しない。
+    let bare = |tail_end: usize| {
+        !(range.len() == 1 && first.is_known)
+            && !protected
+                .iter()
+                .any(|p| p.start < tail_end && first.start < p.end)
+            && out[range.clone()].iter().all(|t| {
+                let (Some(start), Some(end)) =
+                    (t.start.checked_sub(offset), t.end.checked_sub(offset))
+                else {
+                    return false;
+                };
+                input.get(start..end) == Some(t.surface.as_ref())
+                    && t.is_uninflected()
+                    && standard_kanji_readings(&t.surface, &t.reading, &t.pronunciation)
+                    && super::numeral_value(std::iter::once(t.surface.as_ref())).is_some_and(|n| {
+                        super::numeral_value(std::iter::once(t.base_form.as_ref())) == Some(n)
+                    })
+            })
+    };
+    if scaled && range.end == out.len() && last.end == plan.input_end() && bare(last.end) {
         return Some((raw, value));
     }
     let suffix = out.get(range.end)?;
+    if scaled
+        && last.end == suffix.start
+        && suffix.is_known
+        && (suffix.pos.starts_with("助詞,")
+            || suffix.pos.starts_with("記号,読点,")
+            || suffix.pos.starts_with("記号,句点,"))
+        && bare(suffix.end)
+    {
+        return Some((raw, value));
+    }
     let finite_pair = pair2_counter(raw, suffix);
     if scaled
         && (!plan.scaled_unit_end_allowed(suffix.end)
             || !(suffix.is_known_base_form()
-                && (super::counter(suffix).is_some()
-                    || (pos_has(&suffix.pos, "名詞,接尾,助数詞")
-                        && matches!(suffix.surface.as_ref(), "円" | "エン")
-                        && super::has_reading(suffix, &["エン"])))))
+                && (super::counter(suffix).is_some() || plain_unit(suffix))))
     {
         return None;
     }
@@ -377,9 +480,9 @@ fn candidate<'a>(
         return None;
     }
     if last.end != suffix.start
-        // ゼロのない桁列は年・年度だけ。例外は標準の日・日間に直結した二十だけ。
+        // ゼロのない桁列は年・年度・世紀だけ。例外は標準の日・日間に直結した二十だけ。
         || (!raw.contains(['〇', '零'])
-            && !matches!(suffix.surface.as_ref(), "年" | "年度")
+            && !matches!(suffix.surface.as_ref(), "年" | "年度" | "世紀")
             && !native_day20 && !finite_pair)
         || !quantity(suffix, &unit)
         || !ascii::unit_boundary(input, offset, suffix)
@@ -1181,6 +1284,65 @@ mod tests {
 
     fn apply_to(text: &str, out: &mut Vec<Token>) {
         apply(text, 0, out, 0, &AsciiPlan::new(text, 0), &[], |_| false);
+    }
+
+    #[test]
+    fn scaled_values_read_stacked_scales_and_trailing_digit_groups() {
+        for (raw, expected) in [
+            ("五〇〇〇万", 50_000_000),
+            ("一〇億", 1_000_000_000),
+            ("一二〇〇〇万", 120_000_000),
+            // 位を重ねた形と、位の後ろに位取りの数字列が残る形
+            ("一億五〇〇〇万", 150_000_000),
+            ("二億三〇〇〇万", 230_000_000),
+            ("一万五〇〇〇", 15_000),
+            ("二八万五〇〇〇", 285_000),
+            ("一億一三〇〇万", 113_000_000),
+            ("一兆二〇〇〇億", 1_200_000_000_000),
+            ("三億二〇〇〇万五〇〇〇", 320_005_000),
+            ("一万五〇", 10_050),
+        ] {
+            assert_eq!(scaled_value(raw), Some(expected), "{raw}");
+            assert_eq!(value(raw), Some(expected), "{raw}");
+        }
+        for raw in [
+            // 〇を含まない並びは位付きの数か概数
+            "五万",
+            "一億二",
+            "二五億三千",
+            // 位の後ろに 1 字だけ残る
+            "一〇万二",
+            // 位の順序・重複・先頭の〇・5 桁以上の組
+            "五〇万一〇億",
+            "一〇万二〇万",
+            "〇五億三〇〇〇万",
+            "一億〇五〇〇万",
+            "一億一二三〇〇万",
+            "一万〇五〇〇",
+            // 位だけ・数字だけ
+            "万",
+            "億万",
+            "五〇〇〇",
+        ] {
+            assert_eq!(scaled_value(raw), None, "{raw}");
+        }
+    }
+
+    #[test]
+    fn scaled_starts_cover_the_longest_readable_numeral() {
+        let starts = |text: &str| number_starts(text, 0, Anchors::scan(text), &mut Vec::new());
+        // 位を重ねた数詞は先頭の 1 か所だけ（途中の「五〇〇〇万」から始めない）
+        assert_eq!(starts("約一億五〇〇〇万ドル"), ["約".len()]);
+        assert_eq!(
+            starts("一万五〇〇〇人と二万三〇〇〇人"),
+            [0, "一万五〇〇〇人と".len()]
+        );
+        // 位付きの数（一億二千万）と、位の後ろに 1 字だけ続く並びは始めない
+        assert!(starts("一億二千万円").is_empty());
+        assert!(starts("一〇万二千円").is_empty());
+        // 世紀は〇の無い 2 字でも数量
+        assert_eq!(starts("一九世紀"), [0]);
+        assert!(starts("二三日").is_empty());
     }
 
     fn scaled_tokens(text: &str, offset: usize) -> Vec<Token> {

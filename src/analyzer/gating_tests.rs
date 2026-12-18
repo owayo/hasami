@@ -240,6 +240,52 @@ mod fixture {
         ])
     }
 
+    /// 機能語との並びで読みが決まる語・成句・伏せ字・位取りの数量（読みだけ・語の選び直し・合成）
+    fn function_words() -> Analyzer {
+        let word =
+            |surface: &str, pos: &str, reading: &str| entry(surface, pos, reading, reading, 0);
+        let candidate =
+            |surface: &str, pos: &str, reading: &str| entry(surface, pos, reading, reading, 5000);
+        analyzer([
+            word("の", "助詞,連体化,*,*", "ノ"),
+            word("が", "助詞,格助詞,一般,*", "ガ"),
+            word("を", "助詞,格助詞,一般,*", "ヲ"),
+            word("に", "助詞,格助詞,一般,*", "ニ"),
+            word("、", "記号,読点,*,*", "、"),
+            word("。", "記号,句点,*,*", "。"),
+            word("何", "名詞,代名詞,一般,*", "ナニ"),
+            candidate("何", "名詞,代名詞,一般,*", "ナン"),
+            word("話", "名詞,一般,*,*", "ハナシ"),
+            word("百", NUMBER, "ヒャク"),
+            word("人", COUNTER, "ニン"),
+            word("風", "名詞,一般,*,*", "カゼ"),
+            candidate("風", "名詞,接尾,一般,*", "フウ"),
+            word("こんな", "連体詞,*,*,*", "コンナ"),
+            word("後", "名詞,副詞可能,*,*", "アト"),
+            candidate("後に", "副詞,一般,*,*", "ノチニ"),
+            word("判明", "名詞,サ変接続,*,*", "ハンメイ"),
+            word("罰", "名詞,一般,*,*", "バツ"),
+            word("角", "名詞,一般,*,*", "カク"),
+            word("我", "名詞,一般,*,*", "ワレ"),
+            word("目", "名詞,一般,*,*", "メ"),
+            inflected("当たる", "動詞,自立,*,*", "五段・ラ行", "アタル"),
+            inflected("立つ", "動詞,自立,*,*", "五段・タ行", "タツ"),
+            inflected("通す", "動詞,自立,*,*", "五段・サ行", "トオス"),
+            inflected("留まる", "動詞,自立,*,*", "五段・ラ行", "トドマル"),
+            inflected("書く", "動詞,自立,*,*", "五段・カ行イ音便", "カク"),
+            word("広告", "名詞,一般,*,*", "コウコク"),
+            word("会社", "名詞,一般,*,*", "カイシャ"),
+            word("〇", NUMBER, "レイ"),
+            word("五", NUMBER, "ゴ"),
+            word("一", NUMBER, "イチ"),
+            word("万", NUMBER, "マン"),
+            word("億", NUMBER, "オク"),
+            word("ドル", COUNTER, "ドル"),
+            word("世紀", "名詞,一般,*,*", "セイキ"),
+            word("さん", "名詞,接尾,人名,*", "サン"),
+        ])
+    }
+
     /// 錨のある入力（規則が発火するもの・しないもの）と、錨の無い入力。文末記号で区間を分けたものも入れる
     const INPUTS: &[&str] = &[
         "",
@@ -266,12 +312,18 @@ mod fixture {
         "A1一一月 B2三月 C3年",
         "三 本、三\t本、三\n本。",
         "１日と一日と1日。",
+        "何の話。何が。何百人。",
+        "こんな風に書く。風が立つ。",
+        "後に判明。後に、後。",
+        "罰が当たる。角が立つ。我を通す。目に留まる。",
+        "広告会社の話。会社に。",
+        "〇〇さんの話。五〇〇〇万ドル。一億五〇〇〇万ドル。一世紀。",
     ];
 
     #[test]
     fn gated_analysis_matches_the_ungated_reference() {
         let whole = INPUTS.join("\n");
-        for mut analyzer in [numbers(), area(), lexical()] {
+        for mut analyzer in [numbers(), area(), lexical(), function_words()] {
             assert_matches_reference(&mut analyzer, INPUTS.iter().copied());
             // 文の単位でなく、全部を 1 つの入力にしても同じ（区間と入力全体の錨が違う）
             assert_matches_reference(&mut analyzer, [whole.as_str()]);
@@ -326,6 +378,28 @@ mod fixture {
             ))
             .contains("等:ナド")
         );
+        let mut function_words = function_words();
+        for (text, expected) in [
+            ("何の話", "ナン/ノ/ハナシ"),
+            ("何百人", "ナン/ビャク/ニン"),
+            ("こんな風に書く", "コンナ/フウ/ニ/カク"),
+            ("後に判明", "ノチニ/ハンメイ"),
+            ("罰が当たる", "バチ/ガ/アタル"),
+            ("角が立つ", "カド/ガ/タツ"),
+            ("我を通す", "ガ/ヲ/トオス"),
+            ("目に留まる", "メ/ニ/トマル"),
+            ("広告会社", "コウコク/ガイシャ"),
+            ("〇〇さん", "マルマル/サン"),
+            ("五〇〇〇万ドル", "ゴセンマン/ドル"),
+            ("一億五〇〇〇万ドル", "イチオクゴセンマン/ドル"),
+            ("一世紀", "イッ/セイキ"),
+        ] {
+            assert_eq!(
+                joined(&mut function_words, text, pronunciation),
+                expected,
+                "{text}"
+            );
+        }
     }
 }
 

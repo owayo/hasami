@@ -149,7 +149,7 @@ fn distributed_common_and_technical_readings_keep_valid_alternatives() {
             ("Azure", "アズレ"),
             ("BMW", "バトルムーンウォーズ"),
             ("堪能", "カンノウ"),
-            ("百本", "ヒャクモト"),
+            ("百本", "モモモト"),
             ("瞬く", "マバタク"),
             ("等", "ヒトシ"),
         ] {

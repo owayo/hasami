@@ -702,6 +702,45 @@ impl Dictionary {
         Ok(out)
     }
 
+    /// `surface` と表層形が完全に一致するエントリのうち、素性が `accept` に合い単語コストが最も低いものを
+    /// 復元する（同じコストなら先のエントリ）。
+    ///
+    /// [`Self::lookup`] は一致した全エントリの読み・原形を文字列に復元する。補正の段が候補を 1 つ選ぶ
+    /// ときは、合わないエントリを復元しないこちらを使う。`accept` には素性と表層形（原形の省略時の値）を渡す
+    pub(crate) fn cheapest_exact(
+        &self,
+        surface: &str,
+        mut accept: impl FnMut(&features::FeatureRef<'_>) -> bool,
+    ) -> Result<Option<DictEntry>, DictError> {
+        let mut group = None;
+        self.trie().common_prefix_search(surface, 0, |end, found| {
+            if end == surface.len() {
+                group = Some(found);
+            }
+        })?;
+        let Some(group) = group else {
+            return Ok(None);
+        };
+        let entries = self.entries();
+        let mut best = None;
+        let mut i = group as usize;
+        loop {
+            let e = entries.get(i).ok_or_else(|| {
+                DictError::corrupt(format!("group at {group} runs past the last entry"))
+            })?;
+            if accept(&self.feature(i)?) && best.as_ref().is_none_or(|&(cost, _, _)| e.cost < cost)
+            {
+                best = Some((e.cost, i, e));
+            }
+            if e.is_last() {
+                break;
+            }
+            i += 1;
+        }
+        best.map(|(_, i, e)| self.entry_at(i, &e, &Arc::from(surface)))
+            .transpose()
+    }
+
     /// エントリ 1 件を `DictEntry` に復元する
     fn entry_at(
         &self,

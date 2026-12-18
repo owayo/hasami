@@ -2,6 +2,8 @@
 
 mod common_nouns;
 mod english;
+mod function_nouns;
+mod interrogatives;
 
 use super::{ContextualReadingContext, Token};
 use crate::anchors::Anchors;
@@ -511,31 +513,59 @@ fn correction(tokens: &[Token], i: usize) -> Option<Correction> {
     }
 }
 
+/// 機能語との並び・位置関係で読みが決まる語（疑問の「何」と、形式的に使う名詞）
+///
+/// [`correction`] の枠（語義を近接する内容語で絞る）と違い、文法上の並びだけで決まるので、
+/// 引用や括弧の中でも同じ読みになる。対象の表層形で先に絞るのは [`correction`] と同じ理由。
+fn grammar(tokens: &[Token], i: usize) -> Option<Correction> {
+    let token = &tokens[i];
+    if !token.is_known {
+        return None;
+    }
+    match token.surface.as_ref() {
+        "何" => (token.is_known_base_form()
+            && token.pos.as_ref() == "名詞,代名詞,一般,*"
+            && token.reading.as_ref() == "ナニ"
+            && token.pronunciation.as_ref() == "ナニ")
+            .then(|| interrogatives::correction(tokens, i))
+            .flatten(),
+        "風" | "間" | "節" | "種" | "上" | "下" | "共" | "相反" | "満" => {
+            function_nouns::correction(tokens, i)
+        }
+        "放っ" => function_nouns::leave_alone(tokens, i),
+        "後" => function_nouns::later(tokens, i),
+        "十" => function_nouns::more_than_enough(tokens, i),
+        _ => None,
+    }
+}
+
+/// `conj_form` は置き換える元の語の活用形。活用する候補（原形と表層形が違う語）は同じ活用形のエントリを選ぶ
 fn candidate_token(
     dict: &Dictionary,
     (surface, base, pos, reading): Candidate,
     start: usize,
+    conj_form: &str,
 ) -> Result<Option<Token>, DictError> {
-    let entry = dict
-        .lookup(surface)?
-        .into_iter()
-        .filter(|(end, _)| *end == surface.len())
-        .flat_map(|(_, entries)| entries)
-        .filter(|entry| {
-            entry.base_form.as_ref() == base
-                && entry.pos.as_ref() == pos
-                && entry.reading.as_ref() == reading
-                && !entry.pronunciation.is_empty()
-                && (surface != "へ" || entry.pronunciation.as_ref() == "エ")
-                && if base == surface {
-                    matches!(entry.conj_type.as_ref(), "" | "*")
-                        && matches!(entry.conj_form.as_ref(), "" | "*")
-                } else {
-                    entry.conj_type.as_ref() == "形容詞・アウオ段"
-                        && entry.conj_form.as_ref() == "仮定形"
-                }
-        })
-        .min_by_key(|entry| entry.cost);
+    // 規則が当たるたびに引くので、条件に合わないエントリは文字列に復元しない
+    let entry = dict.cheapest_exact(surface, |feature| {
+        feature
+            .base_form
+            .map_or(base == surface, |form| form.eq_str(base))
+            && dict.pos_name(feature.pos_id) == pos
+            && feature.reading.eq_str(reading)
+            && !feature.pronunciation.unwrap_or(feature.reading).is_empty()
+            && (surface != "へ"
+                || feature
+                    .pronunciation
+                    .unwrap_or(feature.reading)
+                    .eq_str("エ"))
+            && if base == surface {
+                dict.token_conj_type(feature.conj_type_id).is_empty()
+                    && dict.token_conj_form(feature.conj_form_id).is_empty()
+            } else {
+                dict.token_conj_form(feature.conj_form_id) == conj_form
+            }
+    })?;
     let empty_marker = |value: Arc<str>| {
         if value.as_ref() == "*" {
             Arc::from("")
@@ -566,7 +596,7 @@ fn replacements(
     let mut result = Vec::with_capacity(specs.len());
     let mut start = token.start;
     for &spec in specs {
-        let candidate = candidate_token(dict, spec, start)?;
+        let candidate = candidate_token(dict, spec, start, &token.conj_form)?;
         let Some(candidate) = candidate.or_else(|| {
             // 同形の別語義だけが登録されていても、文脈で語義が確定する場合は素性を補う。
             // 応永の読みは裾野市史の年号一覧による。
@@ -578,6 +608,7 @@ fn replacements(
                 common_nouns::NEW_CUSTOMER => "イチゲン",
                 common_nouns::THOUGHTS => "シンチュー",
                 common_nouns::MONTH_SPAN => "ヒトツキ",
+                function_nouns::FULLNESS => "マン",
                 _ => return None,
             };
             Some(Token {
@@ -611,9 +642,15 @@ pub(super) fn apply(
         {
             continue;
         }
-        let Some((frame, specs, source_len)) = correction(&out[first..], index - first) else {
-            continue;
-        };
+        // 語義を近接語で絞る既存の枠は引用の外だけ。機能語との並びで決まる読みは引用の中でも同じ。
+        let ((frame, specs, source_len), grammatical) =
+            match correction(&out[first..], index - first) {
+                Some(found) => (found, false),
+                None => match grammar(&out[first..], index - first) {
+                    Some(found) => (found, true),
+                    None => continue,
+                },
+            };
         let words = &out[first + frame.start..first + frame.end];
         let range = words[0].start..words[words.len() - 1].end;
         if !words.windows(2).all(|pair| pair[0].end == pair[1].start)
@@ -622,7 +659,7 @@ pub(super) fn apply(
                 .iter()
                 .any(|r| r.start < range.end && range.start < r.end)
             // 表記自体に読みが添えてある場合は、括弧の内側でもその読みを採る。
-            || (!context.unquoted(&range) && !baidu_annotation(words))
+            || (!grammatical && !context.unquoted(&range) && !baidu_annotation(words))
         {
             continue;
         }

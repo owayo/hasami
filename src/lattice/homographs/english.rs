@@ -81,8 +81,12 @@ pub(super) fn customer(
         return Ok(false);
     }
     // 小文字の同一語が辞書にあるときだけ、元の品詞・原形・コストを使って連結する。
-    let Some(mut word) =
-        candidate_token(dict, ("customer", "customer", NOUN, "カスタマー"), start)?
+    let Some(mut word) = candidate_token(
+        dict,
+        ("customer", "customer", NOUN, "カスタマー"),
+        start,
+        "",
+    )?
     else {
         return Ok(false);
     };
