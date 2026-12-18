@@ -263,6 +263,20 @@ impl PackedStr<'_> {
             PackedStr::Utf8(s) => s.is_empty(),
         }
     }
+
+    /// 復号した文字列が `other` と同じか（文字列を確保せずに比べる）
+    pub fn eq_str(self, other: &str) -> bool {
+        match self {
+            PackedStr::Utf8(s) => s == other,
+            PackedStr::Kana(bytes) => {
+                let mut chars = other.chars();
+                bytes
+                    .iter()
+                    .all(|&b| chars.next().map(u32::from) == Some(KANA_BASE + u32::from(b)))
+                    && chars.next().is_none()
+            }
+        }
+    }
 }
 
 /// 復号した素性レコード（原形・発音は省略されていれば None）

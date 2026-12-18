@@ -40,7 +40,7 @@ impl Anchors {
     pub(crate) const NADO: Self = Self(1 << 10);
     /// `値`
     pub(crate) const ATAI: Self = Self(1 << 11);
-    /// 成句の先頭の語の 1 字目 `真` `身` `得` `体` `間` `分`（`lattice::idiom` の規則の先頭）
+    /// 成句の規則が調べ始める語の 1 字目（`lattice::idiom` の `HEADS` の各語の先頭の字）
     pub(crate) const IDIOM_HEAD: Self = Self(1 << 12);
     /// 全角の数字 `０`〜`９`（[`Self::FULLWIDTH`] にも含む）
     pub(crate) const WIDE_DIGIT: Self = Self(1 << 13);
@@ -183,12 +183,29 @@ const CHARS: &[(char, Anchors)] = &[
     ('応', Anchors::HOMOGRAPH),
     ('種', Anchors::HOMOGRAPH),
     ('様', Anchors::HOMOGRAPH),
+    ('風', Anchors::HOMOGRAPH),
+    ('節', Anchors::HOMOGRAPH),
+    ('上', Anchors::HOMOGRAPH),
+    ('下', Anchors::HOMOGRAPH),
+    ('共', Anchors::HOMOGRAPH),
+    ('相', Anchors::HOMOGRAPH),
+    ('満', Anchors::HOMOGRAPH),
+    ('放', Anchors::HOMOGRAPH),
     ('真', Anchors::IDIOM_HEAD),
     ('身', Anchors::IDIOM_HEAD),
     ('得', Anchors::IDIOM_HEAD),
     ('体', Anchors::IDIOM_HEAD),
     ('間', Anchors::IDIOM_HEAD.union(Anchors::HOMOGRAPH)),
     ('分', Anchors::IDIOM_HEAD.union(Anchors::HOMOGRAPH)),
+    ('実', Anchors::IDIOM_HEAD),
+    ('品', Anchors::IDIOM_HEAD),
+    ('罰', Anchors::IDIOM_HEAD),
+    ('端', Anchors::IDIOM_HEAD),
+    ('命', Anchors::IDIOM_HEAD),
+    ('対', Anchors::IDIOM_HEAD),
+    ('角', Anchors::IDIOM_HEAD),
+    ('我', Anchors::IDIOM_HEAD),
+    ('留', Anchors::IDIOM_HEAD),
 ];
 
 /// 錨の文字があるページの数（0 番は錨の無いページ）

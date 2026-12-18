@@ -15,12 +15,16 @@ mod fullwidth;
 
 #[cfg(test)]
 mod followup_tests;
+mod interrogative;
 mod japanese_boundary;
 mod kanji;
 mod month;
 pub(crate) mod units;
 mod year;
 pub(crate) use ascii::{AsciiPlan, apply as apply_ascii_quantities};
+pub(crate) use interrogative::{
+    apply as apply_interrogative_counters, may_apply as interrogative_counters_may_apply,
+};
 pub(crate) use kanji::apply as apply_kanji_quantities;
 pub(crate) use month::apply as apply_spaced_months;
 pub(crate) use month::apply_contiguous as apply_contiguous_months;
@@ -284,6 +288,20 @@ fn counter(token: &Token) -> Option<Counter> {
     {
         return Some(Counter::Soft);
     }
+    // 世紀は普通名詞、国（コク）は一般の接尾辞で選ばれる。数詞に直結した標準形だけ促音化する
+    // （一世紀・八世紀・十世紀、一国）。
+    if token.surface.as_ref() == "世紀"
+        && pos_has(&token.pos, "名詞,一般")
+        && known_counter_form(token, &["セイキ"])
+    {
+        return Some(Counter::Soft);
+    }
+    if token.surface.as_ref() == "国"
+        && pos_has(&token.pos, "名詞,接尾,一般")
+        && known_counter_form(token, &["コク"])
+    {
+        return Some(Counter::ExtraK);
+    }
     // 本塁打の数量境界だけを認可し、選択済みの数詞・語頭の読みを変更しない。
     // 助数詞「本」と同じH音便を適用する根拠は確定していない。
     if token.surface.as_ref() == "本塁打"
@@ -364,6 +382,10 @@ fn counter(token: &Token) -> Option<Counter> {
             three: false,
         }),
         "府" => unvoiced_h("フ", "フ", "プ", "プ"),
+        // 図形の辺。一辺・三辺・六辺・八辺・十辺はペン
+        "辺" if known_counter_form(token, &["ヘン", "ペン"]) => {
+            unvoiced_h("ヘン", "ヘン", "ペン", "ペン")
+        }
         "都" if has_reading(token, &["ト"]) => Some(Counter::Soft),
         "県" if has_reading(token, &["ケン"]) => Some(Counter::ExtraK),
         "軒" if has_reading(token, &["ケン"]) => Some(Counter::Ken),
@@ -383,6 +405,9 @@ fn counter(token: &Token) -> Option<Counter> {
         "期" if has_reading(token, &["キ"]) => Some(Counter::ExtraK),
         "曲" if has_reading(token, &["キョク"]) => Some(Counter::ExtraK),
         "階" if has_reading(token, &["カイ"]) => Some(Counter::ExtraK),
+        "項" if known_counter_form(token, &["コウ", "コー"]) => Some(Counter::ExtraK),
+        "球" if known_counter_form(token, &["キュウ", "キュー"]) => Some(Counter::ExtraK),
+        "戸" if known_counter_form(token, &["コ"]) => Some(Counter::ExtraK),
         "か月" | "カ月" | "ヶ月" | "ヵ月" if has_reading(token, &["カゲツ"]) => {
             Some(Counter::ExtraK)
         }
@@ -393,6 +418,15 @@ fn counter(token: &Token) -> Option<Counter> {
         "週間" if has_reading(token, &["シュウカン", "シューカン"]) => {
             Some(Counter::Soft)
         }
+        "周" if known_counter_form(token, &["シュウ", "シュー"]) => Some(Counter::Soft),
+        "周年" if known_counter_form(token, &["シュウネン", "シューネン"]) => {
+            Some(Counter::Soft)
+        }
+        "周忌" if known_counter_form(token, &["シュウキ", "シューキ"]) => {
+            Some(Counter::Soft)
+        }
+        "社" if known_counter_form(token, &["シャ"]) => Some(Counter::Soft),
+        "種" if known_counter_form(token, &["シュ"]) => Some(Counter::Soft),
         "章" if has_reading(token, &["ショウ", "ショー"]) => Some(Counter::Soft),
         "節" if has_reading(token, &["セツ"]) => Some(Counter::Soft),
         "頭" if has_reading(token, &["トウ", "トー"]) => Some(Counter::Soft),

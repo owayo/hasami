@@ -44,7 +44,9 @@ mod idiom;
 mod katakana_area;
 mod math_value;
 mod particle;
+mod placeholder;
 mod rank;
+mod rendaku;
 mod seismic;
 
 pub(crate) use context::{ContextualReadingContext, quotation_ranges};
@@ -259,6 +261,38 @@ fn should_trust_dict_reading(token: &Token) -> bool {
 /// 助詞との組み合わせを列挙する方式では「他ならぬ」や文末の「他」を取りこぼす
 const POS_READING_OVERRIDES: &[(&str, &str, &str, &str)] = &[("他", "名詞,", "タ", "ホカ")];
 
+/// 動詞の連用形に付く補助動詞の「得る」（起こり得る、あり得る、考え得る）の終止形・連体形をウルにする。
+/// 補正したら true を返す。
+///
+/// 本動詞の「得る」（利益を得る）と、助詞に続く並びで補助動詞と解析された語（居ながらにして得る）は
+/// エルのまま。未然形・連用形（あり得ない、あり得た）は表層形が違うので対象にならない。
+fn apply_auxiliary_uru_reading(tokens: &mut [Token], i: usize) -> bool {
+    let token = &tokens[i];
+    if !(token.is_known
+        && token.pos.starts_with("動詞,非自立,")
+        && &*token.base_form == "得る"
+        && &*token.conj_form == "基本形"
+        && &*token.reading == "エル"
+        && &*token.pronunciation == "エル")
+    {
+        return false;
+    }
+    let Some(previous) = i.checked_sub(1).map(|p| &tokens[p]) else {
+        return false;
+    };
+    if previous.end != token.start
+        || !previous.pos.starts_with("動詞,")
+        || &*previous.conj_form != "連用形"
+    {
+        return false;
+    }
+    let corrected: Arc<str> = Arc::from("ウル");
+    let token = &mut tokens[i];
+    token.reading = Arc::clone(&corrected);
+    token.pronunciation = corrected;
+    true
+}
+
 /// 品詞を根拠に辞書の読みを補正する。補正したら true を返す。
 fn apply_pos_reading_override(token: &mut Token) -> bool {
     for &(surface, pos_prefix, incorrect, corrected) in POS_READING_OVERRIDES {
@@ -364,6 +398,19 @@ fn apply_contextual_readings_with_protection(
         if apply_pos_reading_override(&mut tokens[i]) {
             continue;
         }
+        // 複合語の後ろの要素の連濁（広告会社・勉強不足）。前の語との並びで決まる
+        if rendaku::target(&tokens[i].surface) {
+            rendaku::apply(tokens, i, protected);
+            continue;
+        }
+        if &*tokens[i].surface == "得る"
+            && !protected
+                .iter()
+                .any(|range| range.start < tokens[i].end && tokens[i].start < range.end)
+            && apply_auxiliary_uru_reading(tokens, i)
+        {
+            continue;
+        }
         // 前後のトークンを見る補正は、対象の語のときだけ前後を調べる（どのトークンでも調べると、
         // 次のトークンの品詞の文字列比較が全トークンに掛かる）
         if &*tokens[i].surface == "数" {
@@ -440,6 +487,10 @@ fn apply_contextual_readings_with_protection(
     // 「二人」などの和語化に先立ち、元の標準数詞と助数詞で人の列挙を確認する。
     if hoka::may_apply(anchors) {
         hoka::apply(tokens, protected, contextual_readings);
+    }
+    // 「何百」「何千」の位を先に直し、続く助数詞の音便（何百本）は下の共通処理に任せる
+    if crate::numeric::interrogative_counters_may_apply(anchors) {
+        crate::numeric::apply_interrogative_counters(tokens, protected);
     }
     if crate::numeric::counter_readings_may_apply(anchors) {
         if protected.is_empty() {
@@ -1427,6 +1478,9 @@ impl LatticeWorkspace {
         // ここから後の段は、チャンクに錨の文字が無ければ何もしないので呼ばない（条件は各段の may_apply。
         // 錨はチャンクの入力の文字なので、前の段がトークンを結合・置換しても変わらない）
         let anchors = chars.anchors;
+        if placeholder::may_apply(anchors) {
+            placeholder::apply(input, offset, out, first, &protected);
+        }
         if katakana_area::may_apply(anchors) {
             katakana_area::apply(out, first, dict, &protected, contextual_readings)?;
         }
