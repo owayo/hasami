@@ -409,7 +409,7 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "hasami"
-version = "26.12.103"
+version = "26.12.104"
 dependencies = [
  "bytemuck",
  "clap",
@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "hasami-python"
-version = "26.12.103"
+version = "26.12.104"
 dependencies = [
  "clap",
  "hasami",
