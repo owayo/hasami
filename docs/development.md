@@ -1,14 +1,40 @@
 # 開発
 
-README の「開発」（`make setup` / `make ci` と標準のターゲット）に載せていない手順をまとめる。
-ツールの版は `mise.toml` が正で、Makefile はツールを `mise exec --` 経由で呼ぶので、`mise activate` していなくても
-同じ版で動く。ターゲットの一覧は引数なしの `make` で出る。
+Makefile は `mise exec --` 経由でツールを呼び出すので、`mise activate` を実行していなくても `mise.toml` で指定した版を使えます。
 
 ## 準備
 
+<!-- standard:dev:start -->
+[mise](https://mise.jdx.dev/) が必要です。ツールの版は `mise.toml` で固定しています。
+
 ```bash
-make setup         # mise.toml のツールを入れ、Cargo.lock どおりに依存を取る
-make setup-hooks   # 50MB 超のファイルと、非公開辞書入力の公開側へのコミットを止める
+make setup   # ツールチェーン (mise) と依存を取得する
+make ci      # CI と同じ検査 (書き換えない)
+```
+
+| コマンド | 説明 |
+|---|---|
+| `make setup` | ツールチェーン (mise) と依存を取得する |
+| `make build` | デバッグ版をビルドする |
+| `make release` | リリース版をビルドする |
+| `make run` | デバッグ版を実行する (引数は ARGS="...") |
+| `make test` | テストを実行する |
+| `make lint` | clippy を警告ゼロで通す |
+| `make fmt` | コードを整形する (書き換える) |
+| `make fmt-check` | 整形済みかを確かめる (書き換えない) |
+| `make check` | 整形と静的検査 (書き換えない) |
+| `make ci` | CI と同じ検査 (書き換えない) |
+| `make install` | リリース版を INSTALL_PATH (既定 /usr/local/bin) に入れる |
+| `make uninstall` | INSTALL_PATH から取り除く |
+| `make clean` | ビルド成果物を消す |
+
+`make` でターゲットの一覧を表示します。リリースは GitHub Actions で行います (**Actions → Release → Run workflow**)。
+<!-- standard:dev:end -->
+
+クローンしたら、50 MB を超えるファイルや非公開の辞書入力がコミットに入るのを防ぐフックを一度だけ設定してください。
+
+```bash
+make setup-hooks
 ```
 
 mise を使わずに PATH にあるツールで動かすなら `SYSTEM_TOOLS=1` を付ける（例: `make install SYSTEM_TOOLS=1`。版はそろわない）。
@@ -124,12 +150,12 @@ MISE_GITHUB_TOKEN=$(gh auth token) mise lock --platform linux-x64,linux-arm64,ma
 GitHub Actions の Release（`.github/workflows/release.yml`）を手で動かす（Actions > Release > Run workflow）。
 版は `yy.m.counter`（例: `26.9.104`）で、同じ月のうちは counter を 1 つずつ上げ、月が変わると 100 から数え直す
 （月は日本時間で切る）。Release はタグを切る前に、上流版に変更がなくても独自辞書を含めて辞書と例外表を構築・検証し、
-例外表の差分があればコミットする。その後、版を上げた Cargo.toml と Cargo.lock を `chore(release): v<版>` の 1 行でコミットし、タグを切る。6 ターゲットの
+例外表の差分があればコミットする。その後、版を上げた Cargo.toml と Cargo.lock を `chore(release): v<バージョン>` の 1 行でコミットし、タグを切る。タグ名と注釈には同じ `v<バージョン>` を使う。6 ターゲットの
 バイナリと、タグのソースから作った配布辞書（`dict-build.yml` を呼ぶ）をリリースに添付する。
 
 `dry_run` にチェックを入れて動かすと、次の版を計算して表示するだけで、コミット・タグ・ビルド・リリースはしない。
 
-配布する CLI は `hasami-<版>-<ターゲット>.tar.gz`（Windows では `.zip`）にまとめる。辞書のファイル名は [配布辞書](dictionaries.md) を参照。
+配布する CLI は `hasami-<バージョン>-<ターゲット>.tar.gz`（Windows では `.zip`）にまとめる。辞書のファイル名は [配布辞書](dictionaries.md) を参照。
 
 ### パッケージの公開
 

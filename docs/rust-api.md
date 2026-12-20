@@ -31,8 +31,8 @@ hasami = { package = "hasami-nlp", version = "26", default-features = false, fea
 既定は `cli`（`cargo install` やこのリポジトリでのビルドで CLI が使える）。
 
 **版の方針**: 版は `yy.m.counter` の日付版（例: `26.9.100`。リリースワークフローが年・月・月内の連番で付ける）で、
-semver の互換性は表さない。API と辞書形式を固定する場合、crates.io では `version = "=<版>"` を指定する。git 依存ではパッケージ名に `hasami` を使い、
-`tag = "v<版>"`（[Releases](https://github.com/owayo/hasami/releases) の版）か `rev` で固定する。
+semver の互換性は表さない。API と辞書形式を固定する場合、crates.io では `version = "=<バージョン>"` を指定する。git 依存ではパッケージ名に `hasami` を使い、
+`tag = "v<バージョン>"`（[Releases](https://github.com/owayo/hasami/releases) の版）か `rev` で固定する。
 辞書形式を変えたときは、古い `.hsd` を読み込むと作り直しを案内するエラーになる
 （`scripts/build-dict.sh` で上流から作り直す）。
 
@@ -48,7 +48,7 @@ hasami dict download
 hasami dict path
 ```
 
-CLI の版はライブラリに合わせる。特定の版の辞書を取るときは `hasami dict download --tag v<版>` を使う。
+CLI の版はライブラリに合わせる。特定の版の辞書を取るときは `hasami dict download --tag v<バージョン>` を使う。
 既存のファイルを直接開く場合は `Analyzer::load("path/to/dictionary.hsd")` でパスを指定する。
 
 ```rust
@@ -242,7 +242,7 @@ let analyzer = hasami::Analyzer::load(outcome.path())?;
 プロキシや User-Agent を指定する場合は `Client` を作る。設定は目録と辞書の両方に適用される。
 `ProxySetting::Env`（既定）は環境変数に従い、`None` は環境変数によらずプロキシを無効にする。
 `Url("http://proxy.example.com:8080")` は指定した HTTP / HTTPS プロキシを使い、`NO_PROXY` も参照しない。
-User-Agent は省略すると `hasami/<版>`、空文字列なら送らない。TLS の検証には OS の証明書ストアを使う。
+User-Agent は省略すると `hasami/<バージョン>`、空文字列なら送らない。TLS の検証には OS の証明書ストアを使う。
 
 ```rust
 use hasami::download::{Client, HttpOptions, ProxySetting, DownloadEvent};
@@ -269,10 +269,10 @@ let outcome = client.download_with_events(dict, &dir, DownloadOptions {
 通知が不要なら `client.download(dict, &dir, options)` を使う。既存の関数と `DownloadOptions`・`Outcome` は
 そのまま使える。
 
-`DistributedDict.file` は取得元の添付名です。たとえば `ipadic-<版>.hsd` を取得すると、`dict.local_file()` は `ipadic.hsd` を返します。実際の保存場所は `Outcome::path()` で確認できます。圧縮版の取得や手元の辞書のインストールでも保存名は同じです。
+`DistributedDict.file` は取得元の添付名です。たとえば `ipadic-<バージョン>.hsd` を取得すると、`dict.local_file()` は `ipadic.hsd` を返します。実際の保存場所は `Outcome::path()` で確認できます。圧縮版の取得や手元の辞書のインストールでも保存名は同じです。
 
 大きさと SHA-256 を自分のソースに固定するなら、目録を取らずに `DistributedDict` を組み立てて渡す
-（取得元を信用しきらずに使える。圧縮版も固定するなら `compressed` を埋める）。次の例は旧形式のタグを参照する。版付きのリリースでは `dict.file` に `ipadic-<版>.hsd` を指定する。
+（取得元を信用しきらずに使える。圧縮版も固定するなら `compressed` を埋める）。次の例は旧形式のタグを参照する。版付きのリリースでは `dict.file` に `ipadic-<バージョン>.hsd` を指定する。
 
 ```rust
 let dict = download::DistributedDict::new(

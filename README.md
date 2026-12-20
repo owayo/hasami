@@ -52,6 +52,10 @@ hasami は、MeCab などの外部の解析エンジンを使わずに Rust で�
 - [kotonoha](https://github.com/owayo/kotonoha): 音声合成に使うラベル・音素とトーン・韻律記号を生成する日本語韻律エンジンです。hasami をテキストの形態素解析に使っています。
 - [noslop](https://github.com/owayo/noslop): 日本語の文章やコード内の文言から「AI 臭さ」や読みづらさを指摘する Linter です。hasami の文分割と形態素解析を使い、「の」の連鎖や連続漢字などを検査します。
 
+## 動作環境
+
+CLI は Linux（x86_64・ARM64、それぞれ GNU と musl）、macOS（Apple Silicon）、Windows（x86_64）で動作します。Cargo からインストールする場合は Rust 1.98 以上が必要です。
+
 ## インストール
 
 <!-- standard:install:start -->
@@ -77,16 +81,16 @@ pip install hasami-nlp
 
 ### GitHub Releases から
 
-[Releases](https://github.com/owayo/hasami/releases/latest) から自分の環境のアーカイブを取得して展開し、`hasami` を `PATH` の通った場所に置きます。各リリースには、取得したファイルを確かめるための `SHA256SUMS-<版>.txt` も添付しています。
+[Releases](https://github.com/owayo/hasami/releases/latest) から自分の環境のアーカイブを取得して展開し、`hasami` を `PATH` の通った場所に置きます。各リリースには、取得したファイルを確かめるための `SHA256SUMS-<バージョン>.txt` も添付しています。
 
 | プラットフォーム | ファイル |
 |---|---|
-| Linux (x86_64, GNU) | `hasami-<版>-x86_64-unknown-linux-gnu.tar.gz` |
-| Linux (x86_64, musl) | `hasami-<版>-x86_64-unknown-linux-musl.tar.gz` |
-| Linux (ARM64, GNU) | `hasami-<版>-aarch64-unknown-linux-gnu.tar.gz` |
-| Linux (ARM64, musl) | `hasami-<版>-aarch64-unknown-linux-musl.tar.gz` |
-| macOS (Apple Silicon) | `hasami-<版>-aarch64-apple-darwin.tar.gz` |
-| Windows (x86_64) | `hasami-<版>-x86_64-pc-windows-msvc.zip` |
+| Linux (x86_64, GNU) | `hasami-<バージョン>-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux (x86_64, musl) | `hasami-<バージョン>-x86_64-unknown-linux-musl.tar.gz` |
+| Linux (ARM64, GNU) | `hasami-<バージョン>-aarch64-unknown-linux-gnu.tar.gz` |
+| Linux (ARM64, musl) | `hasami-<バージョン>-aarch64-unknown-linux-musl.tar.gz` |
+| macOS (Apple Silicon) | `hasami-<バージョン>-aarch64-apple-darwin.tar.gz` |
+| Windows (x86_64) | `hasami-<バージョン>-x86_64-pc-windows-msvc.zip` |
 
 macOS でブラウザから取得した場合は、実行の前に隔離属性を外します: `xattr -d com.apple.quarantine hasami`。
 
@@ -251,42 +255,7 @@ flowchart TD
 
 Windows 11 で `26.10.107` の Rust API を使い、夏目漱石『坊っちゃん』の 482 行を推奨辞書で解析した時間は、ウォームアップ後の中央値で 22.742 ms でした。辞書別の計測値や Python API の結果、他の解析器との比較は [ベンチマークの詳細](docs/benchmark.md) を参照してください。
 
-## 開発
-
-<!-- standard:dev:start -->
-[mise](https://mise.jdx.dev/) が必要です。ツールの版は `mise.toml` で固定しています。
-
-```bash
-make setup   # ツールチェーン (mise) と依存を取得する
-make ci      # CI と同じ検査 (書き換えない)
-```
-
-| コマンド | 説明 |
-|---|---|
-| `make setup` | ツールチェーン (mise) と依存を取得する |
-| `make build` | デバッグ版をビルドする |
-| `make release` | リリース版をビルドする |
-| `make run` | デバッグ版を実行する (引数は ARGS="...") |
-| `make test` | テストを実行する |
-| `make lint` | clippy を警告ゼロで通す |
-| `make fmt` | コードを整形する (書き換える) |
-| `make fmt-check` | 整形済みかを確かめる (書き換えない) |
-| `make check` | 整形と静的検査 (書き換えない) |
-| `make ci` | CI と同じ検査 (書き換えない) |
-| `make install` | リリース版を INSTALL_PATH (既定 /usr/local/bin) に入れる |
-| `make uninstall` | INSTALL_PATH から取り除く |
-| `make clean` | ビルド成果物を消す |
-
-`make` でターゲットの一覧を表示します。リリースは GitHub Actions で行います (**Actions → Release → Run workflow**)。
-<!-- standard:dev:end -->
-
-clone したら、大きなファイルのコミットを止めるフックを一度入れてください。
-
-```bash
-make setup-hooks   # 50MB を超えるファイルをコミットしようとすると pre-commit が止める
-```
-
-`make dict` 系と UniDic の取得には git・curl・xz・unzip が要ります（mise では入れません）。ライブラリとして使う 3 つの構成の検査、Python バインディングのビルド、配布辞書を使うテスト、CI とリリースの流れは [docs/development.md](docs/development.md) にあります。
+ビルドやテストの手順、辞書の作成方法は [開発ガイド](docs/development.md) にあります。
 
 ## ライセンス
 
