@@ -26,7 +26,7 @@
 信頼できる v5 配布品だけを入力する。変換器は一般の壊れたファイルの受け入れテスト用でも、移行用でもない。
 実験番号は 5006 なので、通常の hasami は実験ファイルを拒否する。
 
-```sh
+```bash
 make dict-download
 trial_dir=$(mktemp -d)
 mise exec -- rustc --edition=2024 -O scripts/hsd-pronunciation-probe.rs -o "$trial_dir/probe"
@@ -48,7 +48,7 @@ Rust 1.98.1 で両方を release ビルドし、各 `libhasami.rlib` に対し�
 
 eval のビルド形は、各 worktree のルートで次のとおり。出力名を方式ごとに変える。
 
-```sh
+```bash
 mise exec -- rustc --edition=2024 -O -C lto=fat -C codegen-units=1 scripts/hsd-format-eval.rs --extern hasami=target/release/libhasami.rlib -L dependency=target/release/deps -o eval
 ```
 

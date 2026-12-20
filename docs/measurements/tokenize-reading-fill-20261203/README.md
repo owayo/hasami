@@ -77,7 +77,7 @@
 
 再計測は、変更前後のリリースビルドと同じ配布辞書で次のように走らせる（入力・辞書ごと）。
 
-```sh
+```bash
 mise exec -- python scripts/bench-tokenize.py --output out/ipadic-issue \
   --variant before=path/to/before/hasami=dict/ipadic.hsd \
   --variant after=target/release/hasami=dict/ipadic.hsd \

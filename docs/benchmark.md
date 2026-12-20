@@ -1,13 +1,89 @@
 # ベンチマーク
 
-## 2026-10-04：最新の正式版の API 比較
+## 2026-10-27 の API 比較
+
+2026-10-27、正式版 **26.10.107** を測定しました。AMD Ryzen 7 5700X（8 コア・16 論理 CPU）・RAM 32 GiB、Windows 11 10.0.26300 x64。
+入力は青空文庫の夏目漱石『坊っちゃん』482 行・265,281 B。Rust 1.99.1、Python 3.14.10、Temurin Java 27+35、uv 0.13.5、Gradle 9.8.2、hyperfine 2.0.0 を使いました。
+Python 3.15 では mecab-python3 1.0.12 をビルドできなかったため、全 Python 構成を 3.14 系の最新版 3.14.10 にそろえています。
+
+| 実装 | 版 | 辞書 |
+| --- | --- | --- |
+| hasami Rust / 公式 PyO3 | 26.10.107、同じ [commit 2ef769e](https://github.com/owayo/hasami/commit/2ef769ea807669652e2b36fc7189bc104f74789a) | [v26.10.107 の配布辞書](https://github.com/owayo/hasami/releases/tag/v26.10.107) 3 種、形式 v5、公開サイズ・SHA-256 と全件検証を確認 |
+| MeCab C / mecab-python3 | 0.996 / 1.0.12、同じ同梱 DLL | IPAdic 2.7.0-20070801（ipadic 1.0.0 のコンパイル済み UTF-8 辞書） |
+| Sudachi Java | 0.8.2 | SudachiDict 20260723.1 core / V1、A モード |
+| sudachi.rs / SudachiPy | 0.7.0 | Java 版と同じ辞書・A モード |
+
+hasami の測定には、[独自改善](../README.md#辞書)を適用した辞書を使っています。`ipadic` にも記号・単位・半角数字などの補正・追加があり、NEologd を含む 2 辞書には hasami 独自の用語・略語・日常語の追加と、誤読・発音・品詞・分割の修復を適用しています。各表の辞書名は元にした上流の組み合わせを示し、MeCab・Sudachi とは収録語彙や修復内容が異なります。
+
+全行を 10 周ウォームアップし、10 周を計測する新しいプロセスを、順序を変えて 6 ラウンド実行しました。
+全行解析は 1 周の中央値（各 60 標本、計 660 標本）です。ロードとロード＋最初の 1 行は各 6 標本。
+API 区間は解析・表層・UTF-8 位置・checksum の消費を含み、入力読込と JSON 書式化は区間外です。
+解析を呼ぶスレッドは 1 本、affinity は全 16 論理 CPU、優先度は通常です。
+Java は `-Xms256m -Xmx1g`、GC/JIT の補助スレッドも通常動作のままです。
+
+- **IQR ms（四分位範囲）**: 第3四分位数から第1四分位数を引いた値で、中央 50% の測定時間が収まる幅です。小さいほど、その範囲の測定時間のばらつきが小さくなります。
+- **CV（変動係数）**: 標準偏差を平均時間で割った、単位のない値です。小さいほど、平均時間に対するばらつきが小さく、安定しています。`0.03` は標準偏差が平均時間の約 3% という意味です。
+
+処理の速さは時間の中央値で判断します。IQR と CV は測定時間の安定性を示し、IQR は中央の測定値、CV は外れ値を含む全測定値のばらつきを反映します。
+
+### ネイティブ API
+
+| 実装・辞書 | ロード ms | ロード＋初回 ms | 全行解析 ms | IQR ms | CV |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| hasami / IPAdic | 0.226 | 0.298 | 20.931 | 0.785 | 0.04 |
+| hasami / IPAdic + NEologd | 0.221 | 0.316 | 23.385 | 0.832 | 0.03 |
+| hasami / IPAdic + NEologd + SudachiDict | 0.217 | 0.288 | 22.742 | 1.152 | 0.04 |
+| MeCab C / IPAdic | 0.476 | 0.507 | 14.912 | 0.579 | 0.04 |
+| Sudachi Java / core A | 97.438 | 105.151 | 93.515 | 4.202 | 0.15 |
+| sudachi.rs / core A | 35.069 | 35.137 | 68.236 | 2.119 | 0.04 |
+
+### Python API
+
+呼出し・トークンオブジェクトの生成と処理・UTF-8 変換・checksum の Python ループを含みます。モジュール import はロード区間の外です。
+
+| 実装・辞書 | ロード ms | ロード＋初回 ms | 全行解析 ms | IQR ms | CV |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| hasami Python / IPAdic | 0.196 | 0.274 | 218.928 | 3.965 | 0.01 |
+| hasami Python / IPAdic + NEologd | 0.215 | 0.296 | 222.373 | 8.276 | 0.02 |
+| hasami Python / IPAdic + NEologd + SudachiDict | 0.225 | 0.321 | 220.887 | 6.567 | 0.02 |
+| mecab-python3 / IPAdic | 2.208 | 2.257 | 206.911 | 6.304 | 0.04 |
+| SudachiPy / core A | 48.456 | 48.593 | 266.036 | 5.384 | 0.01 |
+
+### プロセス全体の時間と最大メモリ
+
+hyperfine は専用アダプタの起動・入力・ロード・全行解析・測定 JSON 出力までの中央値（warmup 2・10 回）です。
+最大 Working Set は入力・辞書・runtime・warmup・全反復を含むプロセス全体の中央値（6 プロセス）。
+初回だけの値ではなく、macOS/Linux の RSS と区別しています。
+
+| 実装・辞書 | プロセス全体 ms | IQR ms | 最大 Working Set MiB |
+| --- | ---: | ---: | ---: |
+| hasami / IPAdic | 38.949 | 1.161 | 20.055 |
+| hasami / IPAdic + NEologd | 59.164 | 1.523 | 59.484 |
+| hasami / IPAdic + NEologd + SudachiDict | 61.148 | 1.203 | 64.963 |
+| hasami Python / IPAdic | 384.416 | 3.630 | 34.369 |
+| hasami Python / IPAdic + NEologd | 401.360 | 5.062 | 73.908 |
+| hasami Python / IPAdic + NEologd + SudachiDict | 407.153 | 7.111 | 79.342 |
+| MeCab C / IPAdic | 36.799 | 4.975 | 24.957 |
+| mecab-python3 / IPAdic | 441.885 | 19.484 | 39.893 |
+| Sudachi Java / core A | 551.198 | 7.924 | 295.418 |
+| sudachi.rs / core A | 143.733 | 1.876 | 127.314 |
+| SudachiPy / core A | 574.811 | 6.710 | 143.215 |
+
+全 11 構成・5,302 行で、表層・UTF-8 位置・文字の欠落がないこと・件数・checksum の整合性を確認しました。ネイティブ/Python の 5 組では、表層・位置・品詞・読み・原形が全行一致しました。
+キャッシュは検証と warmup で温まった条件です。計測プロセスを含む期間平均の全体 CPU 使用率は、中央値 8.9%、範囲 6.7〜21.9% でした。
+外れ値は削除していません。Java の API の CV は 0.15 で変動が残っています。
+hasami 独自の語彙追加を含め、辞書の語彙・修復・分割単位が異なるため、数値を辞書から切り離したエンジン単独の優劣には換算しません。
+精度は自作の 6 文・25 トークンの fixture による回帰確認のみです。境界/span F1・品詞・原形は全構成で 100%、読みは hasami・MeCab で 100%、Sudachi で 89.5%（fixture で選んだ読みとの差）でした。品詞の分母は 25、読み・原形は句点を除く 19 トークンで、本文や一般文章の精度は未計測です。
+
+## 2026-10-04 の API 比較
 
 hasami v26.9.107、MeCab 0.996、mecab-python3 1.0.12、Sudachi Java 0.8.2、
 sudachi.rs / SudachiPy 0.7.0 を『坊っちゃん』で比較した。
-ネイティブ/Python のロード・初回・全行解析の表は [README](../README.md#ベンチマーク)、
 辞書・入力のハッシュ、全反復、hyperfine と RSS は [測定記録](measurements/analyzer-comparison-20261004/README.md)。
 ページキャッシュは温まった条件で、各ライブラリを呼ぶ専用の実行器を測った。
 上流 CLI の標準入力から通常のトークン出力までを測る下の過去値とは、区間が異なる。
+
+同じ入力での [macOS 上の main ブランチの再測定](measurements/analyzer-comparison-20261004-main/README.md) と [Windows 上の正式版の比較](measurements/analyzer-comparison-20261005-windows/README.md) も参照してください。
 
 ## hasami bench の使い方
 

@@ -30,7 +30,7 @@ hasami dict path                      # tokenize が --dict なしで使う辞�
 hasami dict install ipadic.hsd.zst    # 手で持ち込んだ辞書を確かめて置く（ネットワークに出られない環境向け）
 ```
 
-- zstd で圧縮した版（`<名前>.hsd.zst`。3 分の 1 ほど）を取って展開し、リリースの目録（`dictionaries.json`）の
+- zstd で圧縮した版（`<名前>-<版>.hsd.zst`。3 分の 1 ほど）を取って展開し、リリースの目録（`dictionaries-<版>.json`）の
   大きさと SHA-256 で、受け取ったものと展開したものの両方を確かめる。辞書として読めること（形式の版が合うこと）も
   確かめてから、同じディレクトリの一時ファイルを rename して置く。途中で止めても、壊れた辞書を置き場所に残さない。
   圧縮版が HTTP 404 の場合は、その旨を表示して非圧縮版に切り替える。ほかの通信エラーや検証・展開の失敗では
@@ -40,7 +40,7 @@ hasami dict install ipadic.hsd.zst    # 手で持ち込んだ辞書を確かめ�
 - `--json` で結果（置いたパス・大きさ・SHA-256）を JSON で出す。`--quiet` で進み具合と結果を出さない
 - プロキシは環境変数（`HTTPS_PROXY`・`NO_PROXY`）に従う。証明書は OS の証明書ストアで検証する（社内の CA を
   OS に入れた環境でも通る）
-- `hasami dict install` は、同じディレクトリにリリースの `dictionaries.json` があれば（`--catalog` でも渡せる）
+- `hasami dict install` は、同じディレクトリに `dictionaries-<版>.json`（旧形式では `dictionaries.json`）があれば（`--catalog` でも渡せる）
   その大きさと SHA-256 で確かめる。なければ辞書全体を検証する
 
 辞書の保存先は次の順に決まる。`hasami tokenize`、Rust の `Analyzer::load_default()`、Python の `hasami.Analyzer()` は
@@ -55,19 +55,23 @@ hasami dict install ipadic.hsd.zst    # 手で持ち込んだ辞書を確かめ�
 リリースの添付ファイルは直接取ってもよい（URL は `https://github.com/owayo/hasami/releases/download/<タグ>/<ファイル名>`）。
 
 ```bash
-base=https://github.com/owayo/hasami/releases/download/v26.12.102
-mkdir -p ~/.local/share/hasami && cd ~/.local/share/hasami
-curl -fL --remote-name-all "$base/ipadic-neologd-sudachi.hsd" "$base/SHA256SUMS"
-grep ' ipadic-neologd-sudachi.hsd$' SHA256SUMS | sha256sum --check --strict -   # macOS は shasum -a 256 -c
+version=$(hasami --version | awk '{print $2}')
+base="https://github.com/owayo/hasami/releases/download/v$version"
+file="ipadic-neologd-sudachi-$version.hsd"
+curl -fL --remote-name-all "$base/$file" "$base/SHA256SUMS-$version.txt"
+awk -v file="$file" '$2 == file' "SHA256SUMS-$version.txt" | sha256sum --check --strict -   # macOS は shasum -a 256 -c
+hasami dict install "$file"
 ```
+
+添付名の `<版>` はタグ先頭の `v` を除いた番号。`dict download` と `dict install` は公式辞書を `<名前>.hsd` として配置する。`dict download` は版付き目録の取得が HTTP 404 の場合だけ、旧リリースの `dictionaries.json` を試す。独自のミラーは従来どおり `dict manifest` で作った `dictionaries.json` を使える。
 
 | 添付ファイル | 中身 |
 | --- | --- |
-| `<名前>.hsd` | 配布辞書 |
-| `<名前>.hsd.zst` | 同じ辞書を zstd で圧縮したもの |
-| `dictionaries.json` | 目録（hasami の版・辞書の形式の版・推奨の辞書・各辞書の大きさと SHA-256） |
-| `SHA256SUMS` | すべての添付ファイルの SHA-256 |
-| `THIRD_PARTY_LICENSES.md` | 辞書のライセンス（辞書を再配布するときは一緒に配る） |
+| `<名前>-<版>.hsd` | 配布辞書 |
+| `<名前>-<版>.hsd.zst` | 同じ辞書を zstd で圧縮したもの |
+| `dictionaries-<版>.json` | 目録（hasami の版・辞書の形式の版・推奨の辞書・各辞書の大きさと SHA-256） |
+| `SHA256SUMS-<版>.txt` | すべての添付ファイルの SHA-256 |
+| `THIRD_PARTY_LICENSES-<版>.md` | 辞書のライセンス（辞書を再配布するときは一緒に配る） |
 
 リリースの辞書は、Release ワークフローがタグのソースから `scripts/build-dict.sh` で作り、全件の検証・配布辞書の
 受け入れテスト・文分割の例外表との照合を通したものだけを添付する。
@@ -212,7 +216,7 @@ make dict
 リリースと同じ手順（作る → 全件の検証 → 受け入れテスト → 例外表との照合 → 圧縮 → 目録）で作った辞書を artifact で
 受け取れる。辞書はコミットしない。
 
-辞書用 CI は `HASAMI_DICTIONARIES_READ_KEY` に設定した読み取り専用 deploy key で、
+辞書用 CI はシークレットに設定した読み取り専用 deploy key で、
 JSON に記録した非公開リポジトリのコミットを取得する。Release と Update Dictionary Sources も
 同じ鍵を明示的に渡す。通常の CI や fork の pull request では非公開 CSV や鍵を取得しない。
 artifact と公開リリースにはビルド済み辞書を載せ、CSV と `.git` は載せない。

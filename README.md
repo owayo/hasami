@@ -21,6 +21,8 @@
   <a href="https://github.com/owayo/hasami/actions/workflows/ci.yml"><img src="https://github.com/owayo/hasami/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/owayo/hasami/releases/latest"><img src="https://img.shields.io/github/v/release/owayo/hasami" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/owayo/hasami" alt="License"></a>
+  <a href="https://crates.io/crates/hasami-nlp"><img src="https://img.shields.io/crates/v/hasami-nlp" alt="crates.io"></a>
+  <a href="https://rubygems.org/gems/hasami-nlp"><img src="https://img.shields.io/gem/v/hasami-nlp" alt="RubyGems"></a>
 </p>
 <!-- standard:badges:end -->
 
@@ -31,11 +33,6 @@ hasami は、MeCab などの外部の解析エンジンを使わずに Rust で�
 配布辞書は IPAdic と、それに NEologd・SudachiDict を足した 3 つです。hasami 独自の語彙を追加し、読み上げや品詞を手がかりにする処理（音声合成の読み、文章の検査など）で誤りの元になるエントリを修復・除去してから、リリースに添付しています。コマンドのほか、Rust・Python・C のライブラリとしても使えます。
 
 **形態素解析には辞書（`.hsd`）が必要です。** crates.io と PyPI のパッケージには辞書を同梱していません。初回の解析前に、使う環境に合わせて推奨辞書をダウンロードしてください。文分割だけなら辞書は不要です。
-
-| 環境 | インストール | 辞書のダウンロードと自動配置 |
-| --- | --- | --- |
-| Rust・CLI | `cargo install hasami-nlp --locked` | `hasami dict download` |
-| Python | `python -m pip install hasami-nlp` | `python -m hasami dict download` |
 
 ## 機能
 
@@ -66,17 +63,30 @@ Rust 1.98 以上が必要です。
 cargo install hasami-nlp --locked
 ```
 
+### RubyGems
+
+```bash
+gem install hasami-nlp
+```
+
+### PyPI
+
+```bash
+pip install hasami-nlp
+```
+
 ### GitHub Releases から
 
-[Releases](https://github.com/owayo/hasami/releases/latest) から自分の環境のアーカイブを取得して展開し、`hasami` を `PATH` の通った場所に置きます。各リリースには、取得したファイルを確かめるための `SHA256SUMS` も添付しています。
+[Releases](https://github.com/owayo/hasami/releases/latest) から自分の環境のアーカイブを取得して展開し、`hasami` を `PATH` の通った場所に置きます。各リリースには、取得したファイルを確かめるための `SHA256SUMS-<版>.txt` も添付しています。
 
 | プラットフォーム | ファイル |
 |---|---|
-| Linux (x86_64) | `hasami-x86_64-unknown-linux-gnu.tar.gz` |
-| Linux (ARM64) | `hasami-aarch64-unknown-linux-gnu.tar.gz` |
-| macOS (Intel) | `hasami-x86_64-apple-darwin.tar.gz` |
-| macOS (Apple Silicon) | `hasami-aarch64-apple-darwin.tar.gz` |
-| Windows (x86_64) | `hasami-x86_64-pc-windows-msvc.zip` |
+| Linux (x86_64, GNU) | `hasami-<版>-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux (x86_64, musl) | `hasami-<版>-x86_64-unknown-linux-musl.tar.gz` |
+| Linux (ARM64, GNU) | `hasami-<版>-aarch64-unknown-linux-gnu.tar.gz` |
+| Linux (ARM64, musl) | `hasami-<版>-aarch64-unknown-linux-musl.tar.gz` |
+| macOS (Apple Silicon) | `hasami-<版>-aarch64-apple-darwin.tar.gz` |
+| Windows (x86_64) | `hasami-<版>-x86_64-pc-windows-msvc.zip` |
 
 macOS でブラウザから取得した場合は、実行の前に隔離属性を外します: `xattr -d com.apple.quarantine hasami`。
 
@@ -103,16 +113,7 @@ hasami dict path                        # 既定の辞書のパスを確認
 hasami tokenize "形態素解析のテスト"    # --dict を省くと、置いた辞書を使う
 ```
 
-ソースから入れて開発するときは、辞書を `dict/` に置きます。
-独自の辞書入力 CSV は非公開で管理しています。配布辞書は公開リリースから取得でき、
-hasami 本体のビルドに CSV は必要ありません。辞書の再構築には独自入力へのアクセス権が必要です。
-
-```bash
-make dict-download   # この版のリリースから 3 辞書を dict/ に取る
-make dict            # 上流のソースから作る
-```
-
-取り方のオプションと置き場所の決まり方は [配布辞書の説明](https://github.com/owayo/hasami/blob/main/docs/dictionaries.md) にあります。
+開発時は `make dict-download` でこの版の辞書を `dict/` に取得します。本体のビルドに辞書入力 CSV は不要です。`make dict` で辞書を再構築するときは非公開の入力 CSV が必要です。取得方法と保存先は [配布辞書の説明](https://github.com/owayo/hasami/blob/main/docs/dictionaries.md) にあります。
 
 ## 使い方
 
@@ -168,12 +169,7 @@ crates.io のパッケージ名は `hasami-nlp` です。依存に `hasami` と�
 hasami = { package = "hasami-nlp", version = "26", default-features = false, features = ["analyzer"] }
 ```
 
-Cargo.toml に依存を追加しただけでは CLI や辞書は入りません。初回は次のコマンドで CLI をインストールし、推奨辞書 `ipadic-neologd-sudachi.hsd` を取得します。
-
-```bash
-cargo install hasami-nlp --locked
-hasami dict download
-```
+Cargo.toml に依存を追加しただけでは CLI や辞書は入りません。初回は [インストール](#インストール) の手順で CLI を入れ、`hasami dict download` で推奨辞書 `ipadic-neologd-sudachi.hsd` を取得します。
 
 ```rust
 use hasami::Analyzer;
@@ -194,7 +190,6 @@ fn main() -> Result<(), hasami::DictError> {
 CPython 3.9 以上で PyPI からインストールし、同じ Python で辞書をダウンロードします。別途 CLI を入れる必要はありません。
 
 ```bash
-python -m pip install hasami-nlp
 python -m hasami dict download
 python -m hasami dict path
 ```
@@ -202,10 +197,8 @@ python -m hasami dict path
 ```python
 import hasami
 
-# 辞書をロード
 analyzer = hasami.Analyzer()
 
-# 形態素解析
 tokens = analyzer.tokenize("東京都に住んでいる")
 for token in tokens:
     print(f"{token.surface}\t{token.pos}")
@@ -215,12 +208,11 @@ for token in tokens:
 
 ### RubyGems
 
-`gem install hasami-nlp` で CLI をインストールできます。Linux（glibc）と macOS は x86_64・ARM64、Windows は x64 の RubyInstaller（UCRT）に対応しています。辞書は `hasami dict download` で取得します。
+CLI の gem は Linux（glibc）の x86_64・ARM64、macOS の Apple Silicon、Windows の x64 RubyInstaller（UCRT）に対応しています。musl 環境では GitHub Releases の CLI アーカイブを利用できます。辞書は `hasami dict download` で取得します。
 
 ## 辞書
 
-配布辞書は 3 つあり、リリースに添付しています（リポジトリには置いていません）。
-下表は 2026-10-27 のベンチマークで使った正式版 26.10.107 の配布辞書の大きさです（非圧縮 `.hsd`、MB は 1,000,000B）。
+配布辞書は 3 つあり、リリースに添付しています（リポジトリには置いていません）。下表は 2026-10-27 のベンチマークで使った正式版 26.10.107 の配布辞書の大きさです（非圧縮 `.hsd`、MB は 1,000,000B）。
 
 | 辞書 | 内容 | 大きさ | 推奨用途 |
 |------|------|------:|---------|
@@ -235,9 +227,7 @@ for token in tokens:
 - **品詞の修正**: 「成果物」「可視化」など、固有名詞として登録された一般語を一般名詞などに直します。「ユースケース」など、個別の修正が必要な語は削除・追加エントリで補います
 - **分割と記号・単位の改善**: 文や句を 1 語の名詞にするエントリや、数と単位をまとめた固有名詞エントリを除きます。未知の記号の扱いも調整し、`%`・`℃`・`㎏` などの単位に読みと助数詞の品詞を付けます
 
-`ipadic` は記号・未知語の補正、単位・半角数字などの追加、誤読の原因になる外国人名エントリの除去を適用しています。
-`ipadic-neologd` と `ipadic-neologd-sudachi` は、これに加えて独自の用語・略語・日常語の追加と、上記の修復一式を適用しています。
-独自の追加・削除 CSV は非公開で管理していますが、改善済みの辞書は公開リリースから取得できます。
+`ipadic` は記号・未知語の補正、単位・半角数字などの追加、誤読の原因になる外国人名エントリの除去を適用しています。`ipadic-neologd` と `ipadic-neologd-sudachi` は、これに加えて独自の用語・略語・日常語の追加と、上記の修復一式を適用しています。独自の追加・削除 CSV は非公開で管理していますが、改善済みの辞書は公開リリースから取得できます。
 
 - [docs/dictionaries.md](docs/dictionaries.md): 取り方のオプション、置き場所、上流のソースからのビルド、手動での構築、辞書形式（.hsd）、配布辞書のライセンス
 - [docs/dictionary-repair.md](docs/dictionary-repair.md): `hasami repair` の修復（文や句の名詞・数と単位の組の削除、一般語の固有名詞の降格、外国人名の除去）
@@ -257,81 +247,9 @@ flowchart TD
 
 ## ベンチマーク
 
-推奨辞書から文分割の例外表 18,761 語を抽出する時間は、Windows で 3.57 秒から 0.64 秒に短縮しました（各 5 回の中央値）。
-最大メモリ使用量は 502 MiB から 143 MiB になりました。[配布辞書 3 種の測定条件と結果](docs/measurements/sentence-exceptions-20261128/README.md)
+推奨辞書から文分割の例外表 18,761 語を抽出する時間は、Windows で 3.57 秒から 0.64 秒に短縮しました（各 5 回の中央値）。最大メモリ使用量は 502 MiB から 143 MiB になりました。[配布辞書 3 種の測定条件と結果](docs/measurements/sentence-exceptions-20261128/README.md)
 
-2026-10-27、正式版 **26.10.107** を測定しました。AMD Ryzen 7 5700X（8 コア・16 論理 CPU）・RAM 32 GiB、Windows 11 10.0.26300 x64。
-入力は青空文庫の夏目漱石『坊っちゃん』482 行・265,281 B。Rust 1.99.1、Python 3.14.10、Temurin Java 27+35、uv 0.13.5、Gradle 9.8.2、hyperfine 2.0.0 を使いました。
-Python 3.15 では mecab-python3 1.0.12 をビルドできなかったため、全 Python 構成を 3.14 系の最新版 3.14.10 にそろえています。
-
-| 実装 | 版 | 辞書 |
-| --- | --- | --- |
-| hasami Rust / 公式 PyO3 | 26.10.107、同じ [commit 2ef769e](https://github.com/owayo/hasami/commit/2ef769ea807669652e2b36fc7189bc104f74789a) | [v26.10.107 の配布辞書](https://github.com/owayo/hasami/releases/tag/v26.10.107) 3 種、形式 v5、公開サイズ・SHA-256 と全件検証を確認 |
-| MeCab C / mecab-python3 | 0.996 / 1.0.12、同じ同梱 DLL | IPAdic 2.7.0-20070801（ipadic 1.0.0 のコンパイル済み UTF-8 辞書） |
-| Sudachi Java | 0.8.2 | SudachiDict 20260723.1 core / V1、A モード |
-| sudachi.rs / SudachiPy | 0.7.0 | Java 版と同じ辞書・A モード |
-
-hasami の測定には、[上記の独自改善](#辞書)を適用した辞書を使っています。`ipadic` にも記号・単位・半角数字などの補正・追加があり、NEologd を含む 2 辞書には hasami 独自の用語・略語・日常語の追加と、誤読・発音・品詞・分割の修復を適用しています。各表の辞書名は元にした上流の組み合わせを示し、MeCab・Sudachi とは収録語彙や修復内容が異なります。
-
-全行を 10 周ウォームアップし、10 周を計測する新しいプロセスを、順序を変えて 6 ラウンド実行しました。
-全行解析は 1 周の中央値（各 60 標本、計 660 標本）です。ロードとロード＋最初の 1 行は各 6 標本。
-API 区間は解析・表層・UTF-8 位置・checksum の消費を含み、入力読込と JSON 書式化は区間外です。
-解析を呼ぶスレッドは 1 本、affinity は全 16 論理 CPU、優先度は通常です。
-Java は `-Xms256m -Xmx1g`、GC/JIT の補助スレッドも通常動作のままです。
-
-- **IQR ms（四分位範囲）**: 第3四分位数から第1四分位数を引いた値で、中央 50% の測定時間が収まる幅です。小さいほど、その範囲の測定時間のばらつきが小さくなります。
-- **CV（変動係数）**: 標準偏差を平均時間で割った、単位のない値です。小さいほど、平均時間に対するばらつきが小さく、安定しています。`0.03` は標準偏差が平均時間の約 3% という意味です。
-
-処理の速さは時間の中央値で判断します。IQR と CV は測定時間の安定性を示し、IQR は中央の測定値、CV は外れ値を含む全測定値のばらつきを反映します。
-
-### ネイティブ API
-
-| 実装・辞書 | ロード ms | ロード＋初回 ms | 全行解析 ms | IQR ms | CV |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| hasami / IPAdic | 0.226 | 0.298 | 20.931 | 0.785 | 0.04 |
-| hasami / IPAdic + NEologd | 0.221 | 0.316 | 23.385 | 0.832 | 0.03 |
-| hasami / IPAdic + NEologd + SudachiDict | 0.217 | 0.288 | 22.742 | 1.152 | 0.04 |
-| MeCab C / IPAdic | 0.476 | 0.507 | 14.912 | 0.579 | 0.04 |
-| Sudachi Java / core A | 97.438 | 105.151 | 93.515 | 4.202 | 0.15 |
-| sudachi.rs / core A | 35.069 | 35.137 | 68.236 | 2.119 | 0.04 |
-
-### Python API
-
-呼出し・トークンオブジェクトの生成と処理・UTF-8 変換・checksum の Python ループを含みます。モジュール import はロード区間の外です。
-
-| 実装・辞書 | ロード ms | ロード＋初回 ms | 全行解析 ms | IQR ms | CV |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| hasami Python / IPAdic | 0.196 | 0.274 | 218.928 | 3.965 | 0.01 |
-| hasami Python / IPAdic + NEologd | 0.215 | 0.296 | 222.373 | 8.276 | 0.02 |
-| hasami Python / IPAdic + NEologd + SudachiDict | 0.225 | 0.321 | 220.887 | 6.567 | 0.02 |
-| mecab-python3 / IPAdic | 2.208 | 2.257 | 206.911 | 6.304 | 0.04 |
-| SudachiPy / core A | 48.456 | 48.593 | 266.036 | 5.384 | 0.01 |
-
-### プロセス全体の時間と最大メモリ
-
-hyperfine は専用アダプタの起動・入力・ロード・全行解析・測定 JSON 出力までの中央値（warmup 2・10 回）です。
-最大 Working Set は入力・辞書・runtime・warmup・全反復を含むプロセス全体の中央値（6 プロセス）。
-初回だけの値ではなく、macOS/Linux の RSS と区別しています。
-
-| 実装・辞書 | プロセス全体 ms | IQR ms | 最大 Working Set MiB |
-| --- | ---: | ---: | ---: |
-| hasami / IPAdic | 38.949 | 1.161 | 20.055 |
-| hasami / IPAdic + NEologd | 59.164 | 1.523 | 59.484 |
-| hasami / IPAdic + NEologd + SudachiDict | 61.148 | 1.203 | 64.963 |
-| hasami Python / IPAdic | 384.416 | 3.630 | 34.369 |
-| hasami Python / IPAdic + NEologd | 401.360 | 5.062 | 73.908 |
-| hasami Python / IPAdic + NEologd + SudachiDict | 407.153 | 7.111 | 79.342 |
-| MeCab C / IPAdic | 36.799 | 4.975 | 24.957 |
-| mecab-python3 / IPAdic | 441.885 | 19.484 | 39.893 |
-| Sudachi Java / core A | 551.198 | 7.924 | 295.418 |
-| sudachi.rs / core A | 143.733 | 1.876 | 127.314 |
-| SudachiPy / core A | 574.811 | 6.710 | 143.215 |
-
-全 11 構成・5,302 行で、表層・UTF-8 位置・文字の欠落がないこと・件数・checksum の整合性を確認しました。ネイティブ/Python の 5 組では、表層・位置・品詞・読み・原形が全行一致しました。
-キャッシュは検証と warmup で温まった条件です。計測プロセスを含む期間平均の全体 CPU 使用率は、中央値 8.9%、範囲 6.7〜21.9% でした。
-外れ値は削除していません。Java の API の CV は 0.15 で変動が残っています。
-hasami 独自の語彙追加を含め、辞書の語彙・修復・分割単位が異なるため、数値を辞書から切り離したエンジン単独の優劣には換算しません。
-精度は自作の 6 文・25 トークンの fixture による回帰確認のみです。境界/span F1・品詞・原形は全構成で 100%、読みは hasami・MeCab で 100%、Sudachi で 89.5%（fixture で選んだ読みとの差）でした。品詞の分母は 25、読み・原形は句点を除く 19 トークンで、本文や一般文章の精度は未計測です。
+Windows 11 で `26.10.107` の Rust API を使い、夏目漱石『坊っちゃん』の 482 行を推奨辞書で解析した時間は、ウォームアップ後の中央値で 22.742 ms でした。辞書別の計測値や Python API の結果、他の解析器との比較は [ベンチマークの詳細](docs/benchmark.md) を参照してください。
 
 ## 開発
 

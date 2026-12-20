@@ -415,8 +415,7 @@ Viterbi 集約やキャッシュ拡大を再導入する根拠は今回もない
 probe_dir=$(mktemp -d /tmp/hasami-hsd-probe.XXXXXX)
 mise exec -- rustc -O --edition 2024 scripts/hsd-format-probe.rs -o "$probe_dir/probe"
 HSD_PROBE_PARTS_DIR="$probe_dir/parts" /usr/bin/time -l "$probe_dir/probe" \
-  dict/ipadic.hsd dict/ipadic-neologd.hsd dict/ipadic-neologd-sudachi.hsd \
-  > "$probe_dir/probe.txt" 2> "$probe_dir/probe-time.txt"
+  dict/ipadic.hsd dict/ipadic-neologd.hsd dict/ipadic-neologd-sudachi.hsd > "$probe_dir/probe.txt" 2> "$probe_dir/probe-time.txt"
 
 make release
 curl -fL --retry 2 --connect-timeout 15 --max-time 300 \

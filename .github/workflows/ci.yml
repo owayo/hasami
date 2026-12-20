@@ -10,12 +10,6 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      macos_runner:
-        description: Runner for macOS quality checks and both macOS build targets
-        type: choice
-        options: [macos-latest, macos-15-intel]
-        default: macos-latest
 
 permissions:
   contents: read
@@ -58,12 +52,12 @@ jobs:
         # 解釈に癖がある。Windows のテストは下の build で cargo を直接呼ぶ
         os:
           - ubuntu-latest
-          - ${{ inputs.macos_runner || 'macos-latest' }}
+          - macos-latest
     env:
       # make ci は Rust だけを使う。mise exec は mise.toml の全ツールを入れる（名指しでは絞れない）ので、
       # 使わないものを外す。名前は mise.toml の書き方のまま書く（uv・maturin だけでは効かない）。
       # mise.toml にツールを足したら、make ci で使わないものはここにも足す
-      MISE_DISABLE_TOOLS: python,aqua:astral-sh/uv,github:PyO3/maturin
+      MISE_DISABLE_TOOLS: python,aqua:astral-sh/uv,github:PyO3/maturin,ruby
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,12 +86,14 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-          - os: ${{ inputs.macos_runner || 'macos-latest' }}
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - os: macos-latest
             target: aarch64-apple-darwin
-          - os: ${{ inputs.macos_runner || 'macos-latest' }}
-            target: x86_64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
     steps:
@@ -115,7 +111,7 @@ jobs:
         with:
           tools: rust
 
-      # macOS の 2 行は同じランナーの OS なので、target で鍵を分ける（分けないと片方の成果物しか保存されない）
+      # 同じ OS の GNU と musl でキャッシュの鍵を分ける
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}
@@ -129,6 +125,10 @@ jobs:
       - name: Test (Windows)
         if: runner.os == 'Windows'
         run: cargo test --locked --workspace --exclude hasami-python
+
+      - name: Install musl tools
+        if: endsWith(matrix.target, '-linux-musl')
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
 
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}

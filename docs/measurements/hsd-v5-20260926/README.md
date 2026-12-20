@@ -30,7 +30,7 @@
 上流ソース・repair・ユーザー辞書は両者で同じ `scripts/build-dict.sh` を使う。
 基準 CLI と候補 CLI をそれぞれ保存し、別々の出力先を渡す。
 
-```sh
+```bash
 mise exec -- /usr/bin/time -l bash scripts/build-dict.sh --hasami "$eval_dir/hasami-v4" --out "$eval_dir/rebuilt-v4"
 mise exec -- /usr/bin/time -l bash scripts/build-dict.sh --hasami "$eval_dir/hasami-v5" --out "$eval_dir/rebuilt-v5"
 ```
@@ -40,7 +40,7 @@ mise exec -- /usr/bin/time -l bash scripts/build-dict.sh --hasami "$eval_dir/has
 `scripts/hsd-format-eval.rs` を、各ソースでビルドした release の `libhasami.rlib` にリンクする。
 以下のパスを基準・候補にそれぞれ置き換え、`eval-v4` / `eval-v5` として保存する。
 
-```sh
+```bash
 mise exec -- cargo build --release --locked
 mise exec -- sh -c 'rustc --edition 2024 -O -C lto=fat -C codegen-units=1 scripts/hsd-format-eval.rs --extern hasami=target/release/libhasami.rlib -L dependency=target/release/deps -o /tmp/eval-v5'
 ```
@@ -54,7 +54,7 @@ mise exec -- sh -c 'rustc --edition 2024 -O -C lto=fat -C codegen-units=1 script
 コーパスは [livedoor の配布アーカイブ](https://www.rondhuit.com/download/ldcc-20140209.tar.gz) と
 基準コミットの checkout から作る。
 
-```sh
+```bash
 mise exec -- python scripts/hsd-format-corpus.py "$eval_dir/ldcc-20140209.tar.gz" "$base_checkout" "$eval_dir"
 mise exec -- python scripts/hsd-format-bench.py "$eval_dir" "$v4_dict_dir" 6
 mise exec -- python scripts/hsd-format-compare.py "$eval_dir/eval-v4" "$old_hsd" "$eval_dir/eval-v5" "$new_hsd" "$eval_dir/mixed.txt"

@@ -27,7 +27,7 @@
 基準実行ファイルは `ec63a40`、試作は `fefb950` に前回の [reader.patch](../hsd-pronunciation-20261004/reader.patch) を適用。
 測定時のmainは `12b7659`。以下の差分が空で、解析・依存・ツール条件が同じであることを確認した。
 
-```sh
+```bash
 git diff fefb950 ec63a40 -- src Cargo.toml Cargo.lock build.rs hasami-python mise.toml
 git diff ec63a40 12b7659 -- src Cargo.toml Cargo.lock build.rs hasami-python mise.toml
 ```
@@ -59,7 +59,7 @@ USER_INTERACTIVE QoSを指定するがPコアへの固定ではない。ビル�
 混合入力の技術文書は `fefb950` のREADMEと直下の `docs/*.md` を使う。
 現在の文書で生成すると入力が変わる。前回のコーパスを取り直す手順は次のとおり。
 
-```sh
+```bash
 trial_dir=$(mktemp -d /tmp/hasami-hsd-repeat.XXXXXX)
 mkdir -p "$trial_dir/base-snapshot"
 git archive fefb950 README.md docs | tar -x -C "$trial_dir/base-snapshot"
@@ -76,7 +76,7 @@ mise exec -- python scripts/hsd-format-corpus.py \
 以下は生成した辞書・実行ファイルの置き場所を `trial_dir` にそろえた実行例。
 `v5/` と `patch/` は辞書、`eval-v5` と `eval-patch` は同じ `hsd-format-eval.rs` からビルドした実行ファイル。
 
-```sh
+```bash
 for name in ipadic ipadic-neologd ipadic-neologd-sudachi; do
   mise exec -- python scripts/hsd-format-compare.py \
     "$trial_dir/eval-v5" "$trial_dir/v5/$name.hsd" \

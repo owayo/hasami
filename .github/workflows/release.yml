@@ -1,4 +1,4 @@
-# Run workflow 1 回で、版の更新からコミットとタグ、5 ターゲットのバイナリ、配布辞書、Release の作成までを行う。
+# Run workflow 1 回で、版の更新からコミットとタグ、6 ターゲットのバイナリ、配布辞書、Release の作成までを行う。
 #
 # - update-dictionary-sources: 上流の最新版と SHA-256 を解決し、独自辞書を含む辞書・例外表を毎回検証して差分を自動コミット
 # - prepare-release: 版を JST の yy.m.counter で決め、Cargo.toml と Cargo.lock をコミットしてタグを切る
@@ -20,11 +20,6 @@ on:
         description: "Dry run (compute the next version only; no commit, tag or release)"
         type: boolean
         default: false
-      macos_runner:
-        description: Runner for both macOS architectures
-        type: choice
-        options: [macos-latest, macos-15-intel]
-        default: macos-latest
       resume_current_tag:
         description: Resume the current tag. If its GitHub Release is public, only publish packages.
         type: boolean
@@ -68,7 +63,7 @@ jobs:
     env:
       # push できるジョブなので、取得するツールを cargo update に要る rust だけにする（mise は名指しでは
       # 絞れない）。名前は mise.toml の書き方のまま書く。mise.toml にツールを足したらここにも足す
-      MISE_DISABLE_TOOLS: python,aqua:astral-sh/uv,github:PyO3/maturin
+      MISE_DISABLE_TOOLS: python,aqua:astral-sh/uv,github:PyO3/maturin,ruby
     outputs:
       version: ${{ steps.bump.outputs.version }}
       tag: ${{ steps.bump.outputs.tag }}
@@ -167,13 +162,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Cargo.toml Cargo.lock
-          printf '%s\n' \
-            "chore(release): ${TAG} を公開" \
-            '' \
-            '日本時間の年月と現在の連番から次の版を採番し、Cargo.toml と Cargo.lock のワークスペースの版をそろえる。' \
-            'タグ作成前に配布辞書と文分割例外表の検証を完了し、このコミットから全ターゲットの配布物を構築する。' \
-            > "$RUNNER_TEMP/release-commit.txt"
-          git commit --file "$RUNNER_TEMP/release-commit.txt"
+          git commit -m "chore(release): ${TAG}"
           git tag -a "${TAG}" -m "Release ${TAG}"
           # ブランチとタグを 1 回で送る。--atomic で、ブランチが先に進んでいて片方だけが通ることを防ぐ
           git push --atomic origin "HEAD:refs/heads/${DEFAULT_BRANCH}" "refs/tags/${TAG}"
@@ -199,15 +188,16 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             gem-platform: x86_64-linux-gnu
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             gem-platform: aarch64-linux-gnu
-          - os: ${{ inputs.macos_runner }}
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - os: macos-latest
             target: aarch64-apple-darwin
             gem-platform: arm64-darwin
-          - os: ${{ inputs.macos_runner }}
-            target: x86_64-apple-darwin
-            gem-platform: x86_64-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             gem-platform: x64-mingw-ucrt
@@ -226,16 +216,22 @@ jobs:
       # 書けるほかのジョブの汚染が配布物に入る。Rust の版は mise.toml で固定する（ci.yml の build と同じ）
       - uses: ./.github/actions/setup-mise
         with:
-          tools: rust python github:PyO3/maturin
+          tools: ${{ matrix.gem-platform && 'rust python github:PyO3/maturin ruby' || 'rust' }}
 
       # mise.toml の rust はホストのツールチェーンと components だけを入れるので、配布のターゲットを足す
       - name: Add the Rust target
         run: rustup target add ${{ matrix.target }}
 
+      - name: Install musl tools
+        if: endsWith(matrix.target, '-linux-musl')
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
 
+      # musl は CLI アーカイブで配布し、wheel と gem はネイティブ環境でビルドと導入検査を行う。
       - name: Build and check Python wheel
+        if: matrix.gem-platform
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
@@ -254,10 +250,8 @@ jobs:
             "$py" hasami-python/tests/test_wheel.py
           fi
 
-      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
-        with:
-          ruby-version: '3.4'
       - name: Package the CLI as a platform gem
+        if: matrix.gem-platform
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
@@ -277,20 +271,27 @@ jobs:
             GEM_HOME="$RUNNER_TEMP/test-gems" ruby -rrubygems -e 'load Gem.bin_path("hasami-nlp", "hasami")' -- --version | tr -d '\r' | grep -Fx "hasami $VERSION"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.gem-platform
         with:
-          name: packages-${{ matrix.target }}
-          path: dist/
+          path: dist/*.whl
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.gem-platform
+        with:
+          path: dist/*.gem
+          archive: false
           if-no-files-found: error
 
-      # 添付の名前は <bin>-<target>.tar.gz（Windows は .zip）で、バイナリを最上位に置く。CLI は文分割の
+      # 添付の名前は <bin>-<version>-<target>.tar.gz（Windows は .zip）で、バイナリを最上位に置く。CLI は文分割の
       # 例外表（辞書のデータに由来する）を埋め込んでいるので、ライセンスの文書と例外表の NOTICE も同梱する
       - name: Package
         id: package
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
-          TAR_GZ: ${{ env.BINARY_NAME }}-${{ matrix.target }}.tar.gz
-          ZIP: ${{ env.BINARY_NAME }}-${{ matrix.target }}.zip
+          TAR_GZ: ${{ env.BINARY_NAME }}-${{ needs.prepare-release.outputs.version }}-${{ matrix.target }}.tar.gz
+          ZIP: ${{ env.BINARY_NAME }}-${{ needs.prepare-release.outputs.version }}-${{ matrix.target }}.zip
         run: |
           set -euo pipefail
           cp LICENSE LICENSE-APACHE-2.0 THIRD_PARTY_LICENSES.md src/sentence/builtin_exceptions.NOTICE "target/${TARGET}/release/"
@@ -339,8 +340,9 @@ jobs:
       - name: Download binary archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: hasami-*
+          pattern: hasami-${{ needs.prepare-release.outputs.version }}-*
           path: artifacts/binaries
+          merge-multiple: true
           skip-decompress: true
 
       - name: Download dictionaries
@@ -351,11 +353,12 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: packages-*
+          pattern: hasami[-_]nlp-${{ needs.prepare-release.outputs.version }}-*
           path: packages
+          skip-decompress: true
           merge-multiple: true
 
-      # バイナリ 5 つ、配布辞書 3 つ（生のままと zstd で圧縮したもの）、目録、辞書のライセンスを release/ に
+      # バイナリ 6 つ、配布辞書 3 つ（生のままと zstd で圧縮したもの）、目録、辞書のライセンスを release/ に
       # 平らに集め、過不足と目録の中身を確かめてから SHA256SUMS を作る
       - name: Prepare the release files
         id: files
@@ -363,57 +366,59 @@ jobs:
           VERSION: ${{ needs.prepare-release.outputs.version }}
         run: |
           set -euo pipefail
-          mkdir -p release
-          while IFS= read -r -d '' f; do
-            name=$(basename "$f")
-            if [ -e "release/$name" ]; then
-              echo "::error::Two artifacts have the same file name: $name"
+          mv artifacts/binaries release
+          source=artifacts/dictionaries
+          catalog="release/dictionaries-${VERSION}.json"
+          jq -e --arg version "$VERSION" '
+            select(.hasami_version == $version and (.dictionaries | length) == 3)
+            | .dictionaries[] |= (
+                select(.file == (.name + ".hsd") and .compressed.file == (.file + ".zst"))
+                | .file = "\(.name)-\($version).hsd"
+                | .compressed.file = (.file + ".zst")
+              )
+            | select((.dictionaries | map(.name) | sort) == ["ipadic", "ipadic-neologd", "ipadic-neologd-sudachi"])
+          ' "$source/dict/dictionaries.json" > "$catalog"
+
+          expected=("dictionaries-${VERSION}.json" "THIRD_PARTY_LICENSES-${VERSION}.md"
+            "hasami-${VERSION}-aarch64-apple-darwin.tar.gz" "hasami-${VERSION}-x86_64-pc-windows-msvc.zip")
+          for cpu in x86_64 aarch64; do
+            expected+=("hasami-${VERSION}-${cpu}-unknown-linux-gnu.tar.gz" "hasami-${VERSION}-${cpu}-unknown-linux-musl.tar.gz")
+          done
+          mv "$source/THIRD_PARTY_LICENSES.md" "release/THIRD_PARTY_LICENSES-${VERSION}.md"
+          for name in ipadic ipadic-neologd ipadic-neologd-sudachi; do
+            for suffix in hsd hsd.zst; do
+              file="${name}-${VERSION}.${suffix}"
+              mv "$source/dict/${name}.${suffix}" "release/$file"
+              expected+=("$file")
+            done
+          done
+          shopt -s nullglob dotglob
+          files=(release/*)
+          test "${#files[@]}" -eq "${#expected[@]}"
+          for file in "${expected[@]}"; do
+            if [[ ! -f "release/$file" || -L "release/$file" || ! -s "release/$file" ]]; then
+              echo "::error::Missing or invalid artifact: $file"
               exit 1
             fi
-            mv "$f" "release/$name"
-          done < <(find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.hsd' -o -name '*.hsd.zst' \
-            -o -name dictionaries.json -o -name THIRD_PARTY_LICENSES.md \) -print0)
-
-          expected=(
-            hasami-x86_64-unknown-linux-gnu.tar.gz
-            hasami-aarch64-unknown-linux-gnu.tar.gz
-            hasami-x86_64-apple-darwin.tar.gz
-            hasami-aarch64-apple-darwin.tar.gz
-            hasami-x86_64-pc-windows-msvc.zip
-            ipadic.hsd ipadic.hsd.zst
-            ipadic-neologd.hsd ipadic-neologd.hsd.zst
-            ipadic-neologd-sudachi.hsd ipadic-neologd-sudachi.hsd.zst
-            dictionaries.json
-            THIRD_PARTY_LICENSES.md
-          )
-          if ! diff -u <(printf '%s\n' "${expected[@]}" | LC_ALL=C sort) \
-            <(find release -type f -printf '%f\n' | LC_ALL=C sort); then
-            echo "::error::The files in release/ differ from the expected assets"
-            exit 1
-          fi
-
-          # 目録はこの版の hasami が作ったもので、載せた SHA-256 が添付するファイルと合う
-          # （hasami dict download は目録の SHA-256 で確かめる）
-          actual=$(jq -r .hasami_version release/dictionaries.json)
-          if [ "$actual" != "$VERSION" ]; then
-            echo "::error::hasami_version in dictionaries.json is $actual, not the version of this release ($VERSION)"
-            exit 1
-          fi
+          done
           jq -r '.dictionaries[] | "\(.sha256)  \(.file)", "\(.compressed.sha256)  \(.compressed.file)"' \
-            release/dictionaries.json | (cd release && sha256sum --check --strict -)
+            "$catalog" | (cd release && sha256sum --check --strict -)
 
-          shopt -s nullglob
-          for platform in x86_64-linux-gnu aarch64-linux-gnu arm64-darwin x86_64-darwin x64-mingw-ucrt; do
+          for platform in x86_64-linux-gnu aarch64-linux-gnu arm64-darwin x64-mingw-ucrt; do
             mv "packages/hasami-nlp-${VERSION}-${platform}.gem" release/
           done
-          for platform in 'manylinux*x86_64' 'manylinux*aarch64' 'macosx*arm64' 'macosx*x86_64' win_amd64; do
-            wheels=(packages/hasami_nlp-"${VERSION}"-cp39-abi3-${platform}.whl)
-            [[ ${#wheels[@]} == 1 ]]
+          for platform in x86_64 aarch64 arm64 win_amd64; do
+            case "$platform" in
+              x86_64|aarch64) wheels=(packages/hasami_nlp-"${VERSION}"-cp39-abi3-manylinux*"$platform".whl) ;;
+              arm64) wheels=(packages/hasami_nlp-"${VERSION}"-cp39-abi3-macosx*arm64.whl) ;;
+              win_amd64) wheels=(packages/hasami_nlp-"${VERSION}"-cp39-abi3-win_amd64.whl) ;;
+            esac
+            [[ ${#wheels[@]} == 1 && -s "${wheels[0]}" ]]
             mv "${wheels[0]}" release/
           done
           rmdir packages
-          (cd release && sha256sum -- * > SHA256SUMS)
-          cat release/SHA256SUMS
+          (cd release && sha256sum -- * > "SHA256SUMS-${VERSION}.txt")
+          cat "release/SHA256SUMS-${VERSION}.txt"
           ls -la release/
           echo "assets=$(cd release && printf '%s ' *)" >> "$GITHUB_OUTPUT"
 
@@ -426,11 +431,11 @@ jobs:
           body: |
             ## Install
 
-            Download `${{ env.BINARY_NAME }}-<target>.tar.gz` for your platform from the assets below (`.zip` on Windows), extract it and put `${{ env.BINARY_NAME }}` on your `PATH`. `SHA256SUMS` lists the checksums of all assets.
+            Download `${{ env.BINARY_NAME }}-${{ needs.prepare-release.outputs.version }}-<target>.tar.gz` for your platform from the assets below (`.zip` on Windows), extract it and put `${{ env.BINARY_NAME }}` on your `PATH`. `SHA256SUMS-${{ needs.prepare-release.outputs.version }}.txt` lists the checksums of all assets.
 
             ```bash
-            curl -fLO https://github.com/${{ github.repository }}/releases/download/${{ needs.prepare-release.outputs.tag }}/${{ env.BINARY_NAME }}-aarch64-apple-darwin.tar.gz
-            tar -xzf ${{ env.BINARY_NAME }}-aarch64-apple-darwin.tar.gz
+            curl -fLO https://github.com/${{ github.repository }}/releases/download/${{ needs.prepare-release.outputs.tag }}/${{ env.BINARY_NAME }}-${{ needs.prepare-release.outputs.version }}-aarch64-apple-darwin.tar.gz
+            tar -xzf ${{ env.BINARY_NAME }}-${{ needs.prepare-release.outputs.version }}-aarch64-apple-darwin.tar.gz
             ```
 
             ## Dictionaries
@@ -449,17 +454,20 @@ jobs:
             | `ipadic-neologd` | IPAdic + NEologd |
             | `ipadic-neologd-sudachi` | IPAdic + NEologd + SudachiDict (recommended) |
 
-            Each dictionary is attached as `<name>.hsd`. `<name>.hsd.zst` is the same dictionary compressed with zstd; `hasami dict download` fetches it and checks the SHA-256 after decompressing. `dictionaries.json` lists the dictionaries with their sizes and SHA-256, and `SHA256SUMS` covers every file of this release.
+            Each dictionary is attached as `<name>-${{ needs.prepare-release.outputs.version }}.hsd`. `<name>-${{ needs.prepare-release.outputs.version }}.hsd.zst` is the same dictionary compressed with zstd; `hasami dict download` fetches it and checks the SHA-256 after decompressing. `dictionaries-${{ needs.prepare-release.outputs.version }}.json` lists the dictionaries with their sizes and SHA-256, and `SHA256SUMS-${{ needs.prepare-release.outputs.version }}.txt` covers every file of this release.
 
             To download a dictionary with curl and verify it:
 
             ```bash
             base=https://github.com/${{ github.repository }}/releases/download/${{ needs.prepare-release.outputs.tag }}
-            curl -fL --remote-name-all "$base/ipadic-neologd-sudachi.hsd" "$base/SHA256SUMS"
-            grep ' ipadic-neologd-sudachi.hsd$' SHA256SUMS | sha256sum --check --strict -
+            version=${{ needs.prepare-release.outputs.version }}
+            file="ipadic-neologd-sudachi-$version.hsd"
+            curl -fL --remote-name-all "$base/$file" "$base/SHA256SUMS-$version.txt"
+            awk -v file="$file" '$2 == file' "SHA256SUMS-$version.txt" | sha256sum --check --strict -
+            hasami dict install "$file"
             ```
 
-            The dictionaries contain data from IPAdic, mecab-ipadic-NEologd and SudachiDict. Their licenses are in `THIRD_PARTY_LICENSES.md`; distribute it together with the dictionaries when you redistribute them.
+            The dictionaries contain data from IPAdic, mecab-ipadic-NEologd and SudachiDict. Their licenses are in `THIRD_PARTY_LICENSES-${{ needs.prepare-release.outputs.version }}.md`; distribute it together with the dictionaries when you redistribute them.
           generate_release_notes: true
           files: release/*
           fail_on_unmatched_files: true
@@ -511,10 +519,15 @@ jobs:
           TAG: ${{ needs.prepare-release.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "$TAG" --pattern '*.whl' --pattern SHA256SUMS --dir dist
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.whl' --pattern 'SHA256SUMS*' --dir dist
           cd dist
-          sha256sum --check --ignore-missing --strict SHA256SUMS
-          uv publish --trusted-publishing always --check-url https://pypi.org/simple/ *.whl
+          sums="SHA256SUMS-${TAG#v}.txt"
+          if [[ ! -f "$sums" && -f SHA256SUMS ]]; then sums=SHA256SUMS; fi
+          for file in *.whl; do
+            awk -v file="$file" '$2 == file' "$sums" | sha256sum --check --strict -
+          done
+          uv publish --trusted-publishing always --check-url https://pypi.org/simple/ ./*.whl
 
   publish-ruby:
     name: Publish CLI gems to RubyGems
@@ -526,16 +539,26 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+      # 旧タグの公開再開時にも、この workflow と同じ版のツール設定を使う。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ruby-version: '3.4'
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: ruby
       - name: Download and check release gems
         env:
           TAG: ${{ needs.prepare-release.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.gem' --pattern SHA256SUMS --dir dist
-          (cd dist && sha256sum --check --ignore-missing --strict SHA256SUMS)
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.gem' --pattern 'SHA256SUMS*' --dir dist
+          cd dist
+          sums="SHA256SUMS-${TAG#v}.txt"
+          if [[ ! -f "$sums" && -f SHA256SUMS ]]; then sums=SHA256SUMS; fi
+          for file in *.gem; do
+            awk -v file="$file" '$2 == file' "$sums" | sha256sum --check --strict -
+          done
       - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
         with:
           owner: ${{ vars.RUBYGEMS_OWNER_ID }}
@@ -636,7 +659,7 @@ jobs:
           set -euo pipefail
           gh workflow run release.yml --repo owayo/kotonoha --ref main \
             -f dry_run=false -f check_hsd_changes=true -f "hasami_tag=$HASAMI_TAG"
-          printf 'Requested Kotonoha KNM release for hasami `%s`.\n' "$HASAMI_TAG" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Requested Kotonoha KNM release for hasami %s.\n' "$HASAMI_TAG" >> "$GITHUB_STEP_SUMMARY"
 
   # 途中のジョブが落ちても、飛ばされても（dry_run を含む）結果を書く
   release-summary:

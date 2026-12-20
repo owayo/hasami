@@ -5,7 +5,7 @@ Rust製の日本語形態素解析エンジン。外部エンジン（MeCab等�
 
 ## 技術スタック
 - **言語**: Rust (2024 edition, MSRV 1.98。let chains を使う)
-- **ツールの版**: `mise.toml` で固定（Rust 1.98.1（minimal + clippy・rustfmt・rust-src）・Python 3.13・uv・maturin）。
+- **ツールの版**: `mise.toml` で固定（Rust 1.98.1（minimal + clippy・rustfmt・rust-src）・Python 3.13・Ruby 4.0.7・uv・maturin）。
   `eval/` の uv も mise の Python を使う（`UV_PYTHON_PREFERENCE=only-system`）。
   版ファイル（.python-version など）や cargo install / pip install で入れない。CI は `.github/actions/setup-mise`
   （jdx/mise-action の v5 をコミット SHA で固定し、`minimum_release_age: 14d` と `cache: false` を渡す。mise 自身の版は書かず、
@@ -13,7 +13,7 @@ Rust製の日本語形態素解析エンジン。外部エンジン（MeCab等�
   （`aqua:`・`github:`）は `tools` に挙げてここで入れる）でジョブに要るツールだけを入れる。`make ci` を回す
   Quality ジョブは、`mise exec` が mise.toml の全ツールを入れないよう `MISE_DISABLE_TOOLS` で Rust 以外を外す
   （名前は mise.toml の書き方のまま。`uv` のような短い名前は効かない）。workflow の env は `MISE_LOCKED=1`。版は公開から
-  14 日たったものを選び、変えたら `MISE_GITHUB_TOKEN=$(gh auth token) mise lock --platform linux-x64,linux-arm64,macos-arm64,macos-x64,windows-x64`
+  14 日たったものを選び、変えたら `MISE_GITHUB_TOKEN=$(gh auth token) mise lock --platform linux-x64,linux-arm64,macos-arm64,windows-x64`
   （トークンが無いと GitHub API の制限で記録が黙って欠ける）。`mise.lock` は書式 1（書式 2 を読めるのは mise 2026.9.7 から。
   CI の mise がそれより古いと「rust@… is not in the lockfile」で落ちる。`mise lock --upgrade` は CI の mise が 2026.9.7 以上に
   なってから）。lock は CI の mise と同じ版の mise で作る（新しい mise も既存の書式 1 は保つ）。
@@ -117,7 +117,7 @@ hasami/
 │   └── pyproject.toml
 ├── .github/actions/setup-mise/  # jdx/mise-action で mise.toml のツールのうちジョブに要るものを入れる
 ├── .github/workflows/
-│   ├── ci.yml          # Quality（ubuntu・macOS で make setup と make ci）と、リリースと同じ 5 ターゲットのビルド
+│   ├── ci.yml          # Quality（ubuntu・macOS で make setup と make ci）と、リリースと同じ 6 ターゲットのビルド
 │   │                   # （Linux ARM64 は ubuntu-24.04-arm でそのまま作る。Windows は make を使わず、Build ジョブで cargo test も回す）
 │   ├── dict-build.yml  # 配布辞書を作り、検証・受け入れテスト・例外表との照合・圧縮・目録を経て artifact に上げる
 │   │                   # （release.yml がタグで呼ぶ。辞書を変える PR ではブランチで手で動かす）
@@ -126,8 +126,8 @@ hasami/
 ├── build.rs            # 例外表の索引と版の識別子を作る（src/sentence/index.rs・chars.rs を #[path] で共有）
 ├── Cargo.toml          # ワークスペース + メインクレート
 ├── Makefile            # 開発用タスク（make help で一覧。ツールは mise exec -- 経由で呼ぶ。CI の quality は make setup と make ci）
-├── mise.toml           # ツールの版（Rust・Python・uv・maturin）
-├── mise.lock           # mise.toml のツールの URL と SHA-256（linux-x64・linux-arm64・macos-arm64・macos-x64・windows-x64）
+├── mise.toml           # ツールの版（Rust・Python・Ruby・uv・maturin）
+├── mise.lock           # mise.toml のツールの URL と SHA-256（linux-x64・linux-arm64・macos-arm64・windows-x64）
 ├── docs/               # README から分けた文書（辞書・修復・解析の仕組み・Rust / Python / C の API・ベンチマーク・開発）と設計の記録
 └── README.md           # 日本語だけ（Cargo.toml の [workspace.metadata.project-standard] で readme-languages = ["ja"]）
 ```
@@ -158,7 +158,7 @@ hasami/
 - `analyzer::data_dir()` - 置き場所（`HASAMI_DATA_DIR` → `$XDG_DATA_HOME/hasami` → `%LOCALAPPDATA%\hasami`（Windows。
   `HOME` より先）→ `~/.local/share/hasami`）。`default_dict_path()` が探し、`hasami dict download` が置く。
   `analyzer::preferred_dict_in(dir)` はその中で既定に選ぶ辞書（`DISTRIBUTED_DICTS` の推奨順 → ほかの `*.hsd` の名前順）
-- `download::catalog(tag)` / `catalog_from(url)` - リリース（ミラー）の目録 `dictionaries.json`（`Catalog`: hasami_version・
+- `download::catalog(tag)` / `catalog_from(url)` - リリースの目録 `dictionaries-<版>.json`（旧版・ミラーは `dictionaries.json`）（`Catalog`: hasami_version・
   format_version・recommended・`DistributedDict` の列）。`catalog(tag)` は目録の版がタグと合うことも確かめる
 - `download::download(&dict, dir, DownloadOptions { base_url, compressed, force, progress })` - 取得して置く。既定の取得元は
   `CURRENT_TAG`（`v<この版>`）のリリース。`.hsd.zst` があれば展開し、受け取ったものと展開したものの大きさと SHA-256、
@@ -230,7 +230,7 @@ hasami/
 - `hasami export` - 辞書のエントリを MeCab 形式 CSV に書き出す（活用型・活用形も出る）
 - `hasami dict download [NAME...]` - 配布辞書をリリースから置き場所に取る（`--all`・`--tag`・`--base-url`・`--dir`・
   `--force`・`--uncompressed`・`--quiet`・`--json`）。`hasami dict list`（通信しない。`--remote` で目録と照合）、
-  `hasami dict path [NAME]`、`hasami dict install FILE`（同じディレクトリの `dictionaries.json` か `--catalog` で確かめる。
+  `hasami dict path [NAME]`、`hasami dict install FILE`（同じディレクトリの版に合う目録か `--catalog` で確かめる。
   無ければ全件検証）、`hasami dict manifest DIR`（目録を作る。dict-build.yml が使う）
 - `python -m hasami dict download` - Python からも `dict` 以下は CLI と共通。配置後は `hasami.Analyzer()` で既定の辞書を開ける
 - build / merge / repair 共通: `--meta key=value`（メタデータ）、`--prune-dominated`（支配エントリを除いた最終辞書）
@@ -280,7 +280,7 @@ Release はそのコミットからタグを作る。タグの辞書ビルドで
 リリースは GitHub Actions の Release を手で動かす。タグを切った後、`dict-build.yml` がタグのソースから辞書を作り、
 全件の検証・`cargo test -- --ignored distributed`・例外表との照合（`hasami export-sentence-exceptions` と
 `src/sentence/builtin_exceptions.txt` の diff）・zstd -19 の圧縮・`hasami dict manifest` を通してから、バイナリと一緒に
-添付する（`SHA256SUMS`・`THIRD_PARTY_LICENSES.md` も）。辞書を変える PR では `gh workflow run dict-build.yml --ref <ブランチ>`
+版付きの名前で添付する（`SHA256SUMS-<版>.txt`・`THIRD_PARTY_LICENSES-<版>.md` も）。辞書を変える PR では `gh workflow run dict-build.yml --ref <ブランチ>`
 で同じ手順を回し、`gh run download <run-id> -n dictionaries` で作った辞書を受け取って確かめる（辞書はコミットしない）。
 
 解析の処理を変えたら、変更前後で全トークンの全フィールドが一致するか（同点の扱いを含む）を大きなコーパスで確かめ、

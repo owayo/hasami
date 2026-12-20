@@ -2,7 +2,7 @@
 
 共有ライブラリを作るには、リポジトリのルートで次を実行する。
 
-```shell
+```bash
 mise exec -- cargo rustc --locked --release --lib --no-default-features --features c-api --crate-type cdylib
 ```
 

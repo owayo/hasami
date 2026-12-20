@@ -14,6 +14,9 @@ serde_json = "1.0.157"
 # README を日本語の README.md 1 本にする（日本語の文章を扱う道具なので、読者は日本語の話者に限られる）
 [workspace.metadata.project-standard]
 readme-languages = ["ja"]
+crates-name = "hasami-nlp"
+gem-name = "hasami-nlp"
+pypi-name = "hasami-nlp"
 
 [package]
 name = "hasami"

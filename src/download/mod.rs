@@ -1,7 +1,7 @@
 //! リリースに添付した配布辞書の取得（`download` feature）
 //!
-//! hasami のリリースには、配布辞書（`<名前>.hsd`）、それを zstd で圧縮したもの（`<名前>.hsd.zst`）、
-//! 目録（[`CATALOG_FILE`]。[`Catalog`]）、`SHA256SUMS` を添付している。
+//! hasami のリリースには、配布辞書（`<名前>-<版>.hsd`）、その zstd 圧縮版（`.hsd.zst`）、
+//! 目録（`dictionaries-<版>.json`）、`SHA256SUMS-<版>.txt` を添付している。
 //!
 //! - [`catalog`] でリリースの目録を取り、[`download`] で辞書を置き場所に置く。置き場所の既定は
 //!   [`crate::analyzer::data_dir`]（[`crate::analyzer::default_dict_path`] が探す場所）
@@ -49,7 +49,7 @@ mod tests;
 /// 配布辞書を添付したリリースの URL の接頭辞（この後に `/<タグ>/<ファイル名>` が続く）
 pub const RELEASES_URL: &str = "https://github.com/owayo/hasami/releases/download";
 
-/// リリースに添付した目録のファイル名
+/// ミラーと旧リリースで使う目録のファイル名
 pub const CATALOG_FILE: &str = "dictionaries.json";
 
 /// この hasami と同じ版のリリースのタグ（`v<版>`）。[`download`] の既定の取得元
@@ -98,7 +98,7 @@ const MAX_CATALOG_BYTES: u64 = 1024 * 1024;
 // 目録
 // ---------------------------------------------------------------------------
 
-/// リリースの配布辞書の目録（[`CATALOG_FILE`]）
+/// リリースの配布辞書の目録
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Catalog {
     /// 辞書を作った hasami の版（リリースのタグは `v<版>`）
@@ -122,7 +122,7 @@ pub struct DistributedDict {
     /// 中身の説明
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub summary: String,
-    /// ファイル名（`<名前>.hsd`）。置き場所にもこの名前で置く
+    /// 配布元のファイル名。保存するときの名前は [`Self::local_file`] で取得する
     pub file: String,
     /// 大きさ（バイト）
     pub size: u64,
@@ -136,7 +136,7 @@ pub struct DistributedDict {
     pub sources: String,
 }
 
-/// zstd で圧縮した配布辞書（`<名前>.hsd.zst`）
+/// zstd で圧縮した配布辞書（`.hsd.zst`）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompressedFile {
     /// ファイル名
@@ -174,7 +174,7 @@ impl Catalog {
             dict.validate()?;
             if self.dictionaries[..i]
                 .iter()
-                .any(|d| d.name == dict.name || d.file == dict.file)
+                .any(|d| d.name == dict.name || d.local_file() == dict.local_file())
             {
                 return Err(format!("duplicate dictionary: {}", dict.name));
             }
@@ -306,6 +306,11 @@ impl DistributedDict {
         }
     }
 
+    /// 配布辞書は版をまたいで既定の探索場所を使う。独自のファイル名はそのままにする。
+    pub fn local_file(&self) -> String {
+        local_dictionary_file(&self.file)
+    }
+
     /// 名前・ファイル名・SHA-256 の書き方を確かめる。ファイル名は置き場所の中の、隠しファイルでない名前に限る
     pub fn validate(&self) -> Result<(), String> {
         if !is_safe_file_name(&self.name) {
@@ -338,6 +343,32 @@ impl DistributedDict {
             }
         }
         Ok(())
+    }
+}
+
+/// リリースの添付名 `<名前>-<版>.hsd[.zst]` から公式の辞書名と版を取り出す。
+pub fn release_dictionary_name(file: &str) -> Option<(&str, &str)> {
+    let raw = file.strip_suffix(".zst").unwrap_or(file);
+    let (name, version) = raw.strip_suffix(".hsd")?.rsplit_once('-')?;
+    if !DISTRIBUTED_DICTS.contains(&name) || !is_release_version(version) {
+        return None;
+    }
+    Some((name, version))
+}
+
+fn is_release_version(version: &str) -> bool {
+    let mut parts = version.split('.');
+    (0..3).all(|_| {
+        parts
+            .next()
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+    }) && parts.next().is_none()
+}
+
+fn local_dictionary_file(raw: &str) -> String {
+    match release_dictionary_name(raw) {
+        Some((name, _)) => format!("{name}.hsd"),
+        None => raw.to_string(),
     }
 }
 
@@ -383,7 +414,20 @@ fn catalog_url(base_url: &str) -> String {
 }
 
 fn catalog_with(agent: &ureq::Agent, base_url: &str) -> Result<Catalog, DownloadError> {
-    let url = catalog_url(base_url);
+    let base = base_url.trim_end_matches('/');
+    let tag = base.rsplit('/').next().unwrap_or_default();
+    if let Some(version) = tag.strip_prefix('v').filter(|v| is_release_version(v)) {
+        let url = format!("{base}/dictionaries-{version}.json");
+        match fetch_catalog(agent, url.clone()) {
+            // 旧リリースだけを救済する。検証失敗や通信エラーでは切り替えない。
+            Err(DownloadError::Status { status: 404, .. }) => {}
+            result => return ensure_version(result?, tag, &url),
+        }
+    }
+    fetch_catalog(agent, catalog_url(base))
+}
+
+fn fetch_catalog(agent: &ureq::Agent, url: String) -> Result<Catalog, DownloadError> {
     let mut response = get(agent, &url)?;
     let mut bytes = Vec::new();
     response
@@ -514,7 +558,7 @@ impl Outcome {
     }
 }
 
-/// 配布辞書 `dict` を `dir` に取得する（置き場所は `<dir>/<dict.file>`）
+/// 配布辞書 `dict` を `dir` に取得する（保存名は [`DistributedDict::local_file`]）
 ///
 /// 正しいファイルがすでにあれば、`force` でなければ通信せずに [`Outcome::Present`] を返す。中身の
 /// 違うファイルがあれば、`force` でなければ [`DownloadError::Differs`] にする。
@@ -698,7 +742,8 @@ fn download_with_events(
         path: dir.to_path_buf(),
         source,
     })?;
-    let path = dir.join(&dict.file);
+    let file = dict.local_file();
+    let path = dir.join(&file);
     // force なら中身を問わず取り直すので、既存のファイルのハッシュは計算しない
     if !options.force {
         match verify(&path, dict).map_err(|source| DownloadError::Inspect {
@@ -715,7 +760,7 @@ fn download_with_events(
             Verification::Missing => {}
         }
     }
-    remove_stale_parts(dir, &dict.file, SystemTime::now());
+    remove_stale_parts(dir, &file, SystemTime::now());
 
     let base_url = match options.base_url {
         Some(url) => url.trim_end_matches('/').to_string(),
@@ -733,7 +778,7 @@ fn download_with_events(
     };
     let placed = place(
         dir,
-        &dict.file,
+        &file,
         |out| match compressed {
             Some(c) => receive_compressed(agent, &from, c, dict, out, progress),
             None => receive(agent, &from, dict, out, progress),
@@ -749,7 +794,7 @@ fn download_with_events(
             });
             place(
                 dir,
-                &dict.file,
+                &file,
                 |out| receive(agent, &raw, dict, out, progress),
                 |part, ()| check_loadable(part, &raw),
             )?
@@ -1186,9 +1231,9 @@ fn remove_stale_parts(dir: &Path, file: &str, now: SystemTime) {
 /// 手元の辞書ファイル（`.hsd`、zstd で圧縮した `.hsd.zst`）を確かめて `dir` に置く（ネットワークに
 /// 出られない環境向け）
 ///
-/// `dict` を渡せば、大きさと SHA-256 で確かめて `<dir>/<dict.file>` に置く（圧縮版なら展開したものを
+/// `dict` を渡せば、大きさと SHA-256 で確かめて [`DistributedDict::local_file`] の名前で置く（圧縮版なら展開したものを
 /// 確かめる）。渡さなければ、辞書全体を検証（[`Dictionary::verify`]）して、`file` の名前から `.zst` を
-/// 除いた名前で置く。正しいファイルがすでにあれば、`force` でなければ [`Outcome::Present`] を返す。
+/// 除いた名前で置く（公式配布名からは版も外す）。正しいファイルがすでにあれば、`force` でなければ [`Outcome::Present`] を返す。
 pub fn install(
     file: &Path,
     dict: Option<&DistributedDict>,
@@ -1204,7 +1249,7 @@ pub fn install(
     let target = match dict {
         Some(dict) => {
             dict.validate().map_err(DownloadError::InvalidDict)?;
-            dict.file.clone()
+            dict.local_file()
         }
         None => {
             let name = input_name.strip_suffix(".zst").unwrap_or(input_name);
@@ -1213,7 +1258,7 @@ pub fn install(
                     "{from}: the file name must be <name>.hsd or <name>.hsd.zst"
                 )));
             }
-            name.to_string()
+            local_dictionary_file(name)
         }
     };
     fs::create_dir_all(dir).map_err(|source| DownloadError::CreateDir {

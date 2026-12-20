@@ -183,7 +183,7 @@ jobs:
       - name: Check updated sources and sentence exceptions
         if: ${{ inputs.update_exceptions }}
         env:
-          MISE_DISABLE_TOOLS: aqua:astral-sh/uv,github:PyO3/maturin
+          MISE_DISABLE_TOOLS: aqua:astral-sh/uv,github:PyO3/maturin,ruby
         run: |
           python3 -m unittest discover -s scripts -p 'test_dictionary_*.py'
           make ci

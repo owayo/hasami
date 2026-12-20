@@ -269,8 +269,10 @@ let outcome = client.download_with_events(dict, &dir, DownloadOptions {
 通知が不要なら `client.download(dict, &dir, options)` を使う。既存の関数と `DownloadOptions`・`Outcome` は
 そのまま使える。
 
+`DistributedDict.file` は取得元の添付名です。たとえば `ipadic-<版>.hsd` を取得すると、`dict.local_file()` は `ipadic.hsd` を返します。実際の保存場所は `Outcome::path()` で確認できます。圧縮版の取得や手元の辞書のインストールでも保存名は同じです。
+
 大きさと SHA-256 を自分のソースに固定するなら、目録を取らずに `DistributedDict` を組み立てて渡す
-（取得元を信用しきらずに使える。圧縮版も固定するなら `compressed` を埋める）。
+（取得元を信用しきらずに使える。圧縮版も固定するなら `compressed` を埋める）。次の例は旧形式のタグを参照する。版付きのリリースでは `dict.file` に `ipadic-<版>.hsd` を指定する。
 
 ```rust
 let dict = download::DistributedDict::new(

@@ -22,7 +22,7 @@ Windows 11（Ryzen 7 5700X）で、Rust 1.98.1 の `cargo build --release --lock
 
 再計測には、変更前後のリリースビルドと同じ版の配布辞書を使う。
 
-```sh
+```bash
 mise exec -- python scripts/bench-dictionary-tooling.py \
   --before path/to/before/hasami --after path/to/after/hasami \
   --dict dict/ipadic.hsd --dict dict/ipadic-neologd.hsd --dict dict/ipadic-neologd-sudachi.hsd \

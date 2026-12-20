@@ -13,7 +13,7 @@ pub(crate) enum DictCommand {
     /// 配布辞書をリリースから取得して置き場所に置く
     ///
     /// 取得元は、この hasami と同じ版のリリース（--tag で別の版、--base-url でミラー）。リリースの目録
-    /// （dictionaries.json）の大きさと SHA-256 で確かめ、辞書として読めることも確かめてから置く。圧縮版
+    /// （dictionaries-<版>.json）の大きさと SHA-256 で確かめ、辞書として読めることも確かめてから置く。圧縮版
     /// （.hsd.zst）があればそちらを取って展開する（展開したものも確かめる）。途中で失敗しても、すでにある
     /// ファイルは消さず、壊さない。目録と一致する辞書がすでにあれば、辞書は取り直さない。
     Download(DictDownloadArgs),
@@ -25,7 +25,7 @@ pub(crate) enum DictCommand {
     Path(DictPathArgs),
     /// 手元の辞書ファイル（.hsd / .hsd.zst）を確かめて置き場所に置く（ネットワークに出られない環境向け）
     ///
-    /// 同じディレクトリにリリースの目録（dictionaries.json）があるか --catalog で渡せば、その大きさと
+    /// 同じディレクトリに版に合う目録があるか --catalog で渡せば、その大きさと
     /// SHA-256 で確かめる。目録がなければ、辞書全体を検証する。
     Install(DictInstallArgs),
     /// 配布辞書の目録（dictionaries.json）を作る（リリースの作成・ミラー用）
@@ -120,7 +120,7 @@ pub(crate) struct DictInstallArgs {
     #[arg(value_name = "FILE")]
     file: PathBuf,
 
-    /// 確かめるのに使うリリースの目録（既定は FILE と同じディレクトリの dictionaries.json）
+    /// 確かめるのに使うリリースの目録（既定は FILE と同じディレクトリの dictionaries-<版>.json または dictionaries.json）
     #[arg(long, value_name = "FILE")]
     catalog: Option<PathBuf>,
 
@@ -435,7 +435,7 @@ fn list_row(
     default: Option<&Path>,
 ) -> io::Result<ListRow> {
     let entry = remote.and_then(|(_, catalog)| catalog.find(name));
-    let file = entry.map_or_else(|| format!("{name}.hsd"), |e| e.file.clone());
+    let file = entry.map_or_else(|| format!("{name}.hsd"), DistributedDict::local_file);
     let path = dir.join(file);
     let local = inspect_local(&path);
     let version = match &local {
@@ -673,7 +673,10 @@ fn cmd_dict_install(args: DictInstallArgs) -> io::Result<()> {
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        let path = parent.join(download::CATALOG_FILE);
+        let path = match download::release_dictionary_name(&file_name) {
+            Some((_, version)) => parent.join(format!("dictionaries-{version}.json")),
+            None => parent.join(download::CATALOG_FILE),
+        };
         path.is_file().then_some(path)
     });
     let entry = match &catalog_path {

@@ -95,7 +95,7 @@ make dict                 # 上流のソースから作る
 
 CI（`.github/workflows/ci.yml`）の Quality ジョブは、Linux と macOS で `make setup` と `make ci` だけを実行する。
 Windows では make を使わない。代わりに Build ジョブの Windows の行で `cargo test` を直接回す。Build ジョブは、
-リリースと同じ 5 つのターゲット（Linux の x86_64・ARM64、macOS の Apple Silicon・Intel、Windows の x86_64）を
+リリースと同じ 6 つのターゲット（Linux の x86_64・ARM64 に各 GNU・musl、macOS の Apple Silicon、Windows の x86_64）を
 それぞれの OS のランナーでビルドする。
 
 Windows のローカルで `make ci` を実行するときは、Git for Windows のシェルを明示する。
@@ -113,7 +113,7 @@ mise exec -- python -m unittest discover -s scripts -p 'test_dictionary_*.py'
 トークンが無いと GitHub API の制限で記録が黙って欠ける）。
 
 ```bash
-MISE_GITHUB_TOKEN=$(gh auth token) mise lock --platform linux-x64,linux-arm64,macos-arm64,macos-x64,windows-x64
+MISE_GITHUB_TOKEN=$(gh auth token) mise lock --platform linux-x64,linux-arm64,macos-arm64,windows-x64
 ```
 
 `mise.lock` は書式 1 のまま持つ。CI の mise が書式 2 を読めるのは 2026.9.7 からなので、CI の mise がそれ以上になるまで
@@ -124,22 +124,22 @@ MISE_GITHUB_TOKEN=$(gh auth token) mise lock --platform linux-x64,linux-arm64,ma
 GitHub Actions の Release（`.github/workflows/release.yml`）を手で動かす（Actions > Release > Run workflow）。
 版は `yy.m.counter`（例: `26.9.104`）で、同じ月のうちは counter を 1 つずつ上げ、月が変わると 100 から数え直す
 （月は日本時間で切る）。Release はタグを切る前に、上流版に変更がなくても独自辞書を含めて辞書と例外表を構築・検証し、
-例外表の差分があればコミットする。その後、版を上げた Cargo.toml と Cargo.lock をコミットし、タグを切る。5 ターゲットの
+例外表の差分があればコミットする。その後、版を上げた Cargo.toml と Cargo.lock を `chore(release): v<版>` の 1 行でコミットし、タグを切る。6 ターゲットの
 バイナリと、タグのソースから作った配布辞書（`dict-build.yml` を呼ぶ）をリリースに添付する。
 
 `dry_run` にチェックを入れて動かすと、次の版を計算して表示するだけで、コミット・タグ・ビルド・リリースはしない。
 
-macOS の ARM64 ランナーが空いていない場合は、CI または Release の Run workflow で `macos_runner` に `macos-15-intel` を選ぶ。どちらのランナーでも Intel・ARM64 の両方をビルドする。
+配布する CLI は `hasami-<版>-<ターゲット>.tar.gz`（Windows では `.zip`）にまとめる。辞書のファイル名は [配布辞書](dictionaries.md) を参照。
 
 ### パッケージの公開
 
-Release は同じタグから 5 ターゲットの Python wheel と CLI の platform gem を作る。GitHub Release の添付と SHA-256 を検証した後、`hasami-nlp` を PyPI・RubyGems・crates.io に公開する。Rust の git 依存の名前は `hasami`。公開時は Cargo が作ったアーカイブから crates.io 用の `hasami-nlp` を作る。
+Release は同じタグから Linux（GNU）の x86_64 と ARM64、macOS の Apple Silicon、Windows の x86_64 向けに Python wheel と CLI の platform gem を作る。GitHub Release の添付と SHA-256 を検証した後、`hasami-nlp` を PyPI・RubyGems・crates.io に公開する。Rust の git 依存の名前は `hasami`。公開時は Cargo が作ったアーカイブから crates.io 用の `hasami-nlp` を作る。
 
-公開元は `owayo/hasami` の `release.yml`。GitHub Environment は PyPI が `pypi`、RubyGems が `rubygems`、crates.io が `crates-io`。いずれも `main` からの実行を許可する。PyPI と RubyGems は初回から Trusted Publishing を使う。crates.io は初回だけ `crates-io` Environment の `CARGO_REGISTRY_TOKEN`（`hasami-nlp` の `publish-new`）を使う。初回公開後、crate の Settings に Trusted Publisher を登録し、GitHub の Secret を削除してトークンを失効させる。
+公開元は `owayo/hasami` の `release.yml`。GitHub Environment は PyPI が `pypi`、RubyGems が `rubygems`、crates.io が `crates-io`。いずれも `main` からの実行を許可する。PyPI と RubyGems は初回から Trusted Publishing を使う。crates.io は初回だけ `crates-io` Environment のトークン（`hasami-nlp` の `publish-new`）を使う。初回公開後、crate の Settings に Trusted Publisher を登録し、GitHub の Secret を削除してトークンを失効させる。
 
 公開の途中で失敗したら、同じ実行の失敗ジョブを再実行する。すでに公開した版はレジストリの内容と照合する。
 
-RubyGems の初回公開では `rubygems` Environment の変数 `RUBYGEMS_OWNER_ID` に gem の所有者の数値 ID を入れる。RubyGems の Pending Trusted Publishers 画面に表示される。
+RubyGems の初回公開では `rubygems` Environment の所有者 ID 用の変数に gem の所有者の数値 ID を入れる。RubyGems の Pending Trusted Publishers 画面に表示される。
 
 タグ作成後にワークフロー自体を修正する場合は、修正を main に入れて `resume_current_tag` を選ぶ。main の Cargo.toml と同じ版のタグが main の履歴にあることを確かめ、GitHub Release が未作成ならそのタグから全配布物を作り直す。すでに公開済みなら、既存の添付を使ってパッケージ公開だけを再実行する。
 
@@ -151,8 +151,7 @@ Kotonoha 側で変更の判定・13 KNM のビルド・HSD との結合検証・
 `dry_run`、辞書だけの試作ビルド、公開・検証に失敗した実行では通知しない。定期チェックは使わない。
 
 専用 GitHub App に **Actions: Read and write** だけを許可し、`owayo/kotonoha` のみにインストールする。
-hasami の Actions variable **`KOTONOHA_APP_CLIENT_ID`** に Client ID、
-Actions secret **`KOTONOHA_APP_PRIVATE_KEY`** に秘密鍵を登録する。
+`notify-kotonoha` が参照する Actions 変数に Client ID、シークレットに秘密鍵を登録する。
 通知ジョブは Kotonoha の Actions だけに絞った短命の installation token を生成し、ジョブ終了時に失効させる。
 Kotonoha の受信側を先に既定ブランチへ反映する。
 リポジトリが同じ所有者でも、このリポジトリの `GITHUB_TOKEN` は Kotonoha の Actions を起動できない。

@@ -1085,6 +1085,85 @@ mod with_dictionaries {
     }
 
     #[test]
+    fn versioned_assets_use_stable_dictionary_paths() {
+        let bytes = sample_bytes();
+        let compressed = zstd(&bytes);
+        let mut dict = with_compressed(distributed("ipadic", &bytes), &compressed);
+        dict.file = "ipadic-26.9.104.hsd".into();
+        dict.compressed.as_mut().unwrap().file = "ipadic-26.9.104.hsd.zst".into();
+        let mut catalog = sample_catalog();
+        catalog.dictionaries = vec![dict.clone()];
+        let server = serve(vec![
+            (
+                "/v26.9.104/dictionaries-26.9.104.json",
+                Reply::Body(catalog.to_json().into_bytes()),
+            ),
+            (
+                "/v26.9.104/ipadic-26.9.104.hsd.zst",
+                Reply::Body(compressed.clone()),
+            ),
+            ("/v26.9.104/ipadic-26.9.104.hsd", Reply::Body(bytes.clone())),
+        ]);
+        let base = format!("{}/v26.9.104/", server.url);
+        let agent = test_agent();
+        assert_eq!(catalog_with(&agent, &base).unwrap(), catalog);
+        for compressed in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let options = DownloadOptions {
+                base_url: Some(&base),
+                compressed,
+                ..DownloadOptions::default()
+            };
+            let outcome = download_with(&agent, &dict, dir.path(), options).unwrap();
+            assert_eq!(outcome.path(), dir.path().join("ipadic.hsd"));
+            assert_eq!(fs::read(outcome.path()).unwrap(), bytes);
+        }
+        assert_eq!(server.requests(), 3);
+        let source = tempfile::tempdir().unwrap();
+        let file = source.path().join("ipadic-26.9.104.hsd.zst");
+        fs::write(&file, compressed).unwrap();
+        for entry in [Some(&dict), None] {
+            let dir = tempfile::tempdir().unwrap();
+            let outcome = install(&file, entry, dir.path(), false).unwrap();
+            assert_eq!(outcome.path(), dir.path().join("ipadic.hsd"));
+        }
+        assert!(release_dictionary_name("ipadic-26.09.hsd").is_none());
+        assert!(release_dictionary_name("custom-26.9.104.hsd").is_none());
+        assert_eq!(
+            release_dictionary_name("ipadic-neologd-sudachi-26.9.104.hsd"),
+            Some(("ipadic-neologd-sudachi", "26.9.104"))
+        );
+    }
+
+    #[test]
+    fn only_a_missing_versioned_catalog_falls_back_to_the_old_name() {
+        let catalog = sample_catalog();
+        let legacy = Reply::Body(catalog.to_json().into_bytes());
+        let server = serve(vec![
+            ("/v26.9.104/dictionaries.json", legacy.clone()),
+            (
+                "/v26.9.105/dictionaries-26.9.105.json",
+                Reply::Status(500, "Error"),
+            ),
+            ("/v26.9.105/dictionaries.json", legacy.clone()),
+            ("/v26.9.106/dictionaries-26.9.106.json", legacy.clone()),
+            ("/v26.9.106/dictionaries.json", legacy),
+        ]);
+        let agent = test_agent();
+        let fetch = |tag| catalog_with(&agent, &format!("{}/{tag}", server.url));
+        assert_eq!(fetch("v26.9.104").unwrap(), catalog);
+        assert!(matches!(
+            fetch("v26.9.105"),
+            Err(DownloadError::Status { status: 500, .. })
+        ));
+        assert!(matches!(
+            fetch("v26.9.106"),
+            Err(DownloadError::CatalogVersion { .. })
+        ));
+        assert_eq!(server.requests(), 4);
+    }
+
+    #[test]
     fn the_catalog_is_fetched_and_checked() {
         let catalog = sample_catalog();
         let server = serve(vec![
