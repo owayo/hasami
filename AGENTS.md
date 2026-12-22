@@ -5,7 +5,7 @@ Rust製の日本語形態素解析エンジン。外部エンジン（MeCab等�
 
 ## 技術スタック
 - **言語**: Rust (2024 edition, MSRV 1.98。let chains を使う)
-- **ツールの版**: `mise.toml` で固定（Rust 1.98.1（minimal + clippy・rustfmt・rust-src）・Python 3.13・Ruby 4.0.7・uv・maturin）。
+- **ツールの版**: `mise.toml` で固定（Rust 1.98.1（minimal + clippy・rustfmt・rust-src）・Python 3.13・Ruby 4.0.10・uv・maturin）。
   `eval/` の uv も mise の Python を使う（`UV_PYTHON_PREFERENCE=only-system`）。
   版ファイル（.python-version など）や cargo install / pip install で入れない。CI は `.github/actions/setup-mise`
   （jdx/mise-action の v5 をコミット SHA で固定し、`minimum_release_age: 14d` と `cache: false` を渡す。mise 自身の版は書かず、
@@ -255,7 +255,10 @@ make dict-clean           # ダウンロードした辞書ソースを削除（b
 target/release/hasami bench --dict dict/ipadic.hsd --file corpus.txt  # 1 行 1 文のファイルの全行を解析する時間
 ```
 
-Windows のローカルでは `make SHELL=C:/PROGRA~1/Git/bin/sh.exe ci` で Git for Windows のシェルを指定する。
+Windows のローカルでは PowerShell で `$env:MISE_LOCKED = '1'` を設定してから setup と検証を行う。
+Ruby のロックは Windows とほかの OS で設定が異なり、通常の `mise install` でほかの OS の記録が消えることがある。
+版を更新してロックを作り直すときはこの指定を外し、4 環境分の取得先と SHA-256 が残っていることを確かめる。
+`make SHELL=C:/PROGRA~1/Git/bin/sh.exe ci` で Git for Windows のシェルを指定する。
 `scripts/test_dictionary_*.py` も Bash を使うため、実行前に Git for Windows の `bin` を PATH の先頭へ置く
 （System32 の `bash.exe` は WSL の起動用）。手順は `docs/development.md`。
 辞書取得の性能比較には `scripts/bench-dictionary-download.py` を使う。ローカル HTTP から同じ辞書を取得し、
