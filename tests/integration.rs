@@ -2264,6 +2264,79 @@ fn test_export_roundtrip_through_add_csv() {
     let _ = std::fs::remove_file(&csv);
 }
 
+#[test]
+fn test_export_keeps_group_order_and_four_pos_columns() {
+    let mut builder = DictBuilder::new();
+    builder.add_entry(DictEntry {
+        left_id: 1,
+        right_id: 2,
+        cost: i16::MIN,
+        ..entry("は", "名詞", "葉", "ハ", "ハ")
+    });
+    builder.add_entry(DictEntry {
+        left_id: 2,
+        right_id: 1,
+        cost: i16::MAX,
+        ..entry("は", "助詞,係助詞,*,*,補足", "は", "ハ", "ワ")
+    });
+    let dict = builder.build().unwrap();
+    let mut csv = Vec::new();
+    assert_eq!(hasami::dict::write_lexicon_csv(&dict, &mut csv).unwrap(), 2);
+    assert_eq!(
+        String::from_utf8(csv).unwrap(),
+        concat!(
+            "は,1,2,-32768,名詞,*,*,*,*,*,葉,ハ,ハ\n",
+            "は,2,1,32767,助詞,係助詞,*,\"*,補足\",*,*,は,ハ,ワ\n",
+        )
+    );
+}
+
+#[test]
+fn test_export_preserves_io_errors() {
+    use std::io::{self, ErrorKind, Write};
+
+    struct FailingWriter {
+        fail_on_flush: bool,
+    }
+    impl Write for FailingWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.fail_on_flush {
+                Ok(buf.len())
+            } else {
+                Err(ErrorKind::BrokenPipe.into())
+            }
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(ErrorKind::PermissionDenied.into())
+        }
+    }
+
+    // CSV の内部バッファを超え、最後の flush より前にも書き込みが発生する量にする。
+    let mut builder = DictBuilder::new();
+    for cost in 0..500 {
+        builder.add_entry(DictEntry {
+            cost,
+            ..entry(
+                "東京",
+                "名詞,固有名詞,地域,一般",
+                "東京",
+                "トウキョウ",
+                "トーキョー",
+            )
+        });
+    }
+    let dict = builder.build().unwrap();
+    for (fail_on_flush, kind) in [
+        (false, ErrorKind::BrokenPipe),
+        (true, ErrorKind::PermissionDenied),
+    ] {
+        let error =
+            hasami::dict::write_lexicon_csv(&dict, FailingWriter { fail_on_flush }).unwrap_err();
+        assert_eq!(error.kind(), kind);
+    }
+}
+
 // ==========================================================================
 // hasami repair の CLI
 // ==========================================================================

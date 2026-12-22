@@ -2160,54 +2160,37 @@ impl DictBuilder {
 /// 品詞が 4 要素に満たないときは `*` で埋め、5 要素以上なら 4 列目に残りをまとめる
 /// （`DictBuilder::add_csv` で読み戻すと同じ品詞文字列になる）。
 ///
-/// Returns: 書き出したエントリ数
+/// 書き出したエントリ数を返す。
 pub fn write_lexicon_csv<W: std::io::Write>(dict: &Dictionary, writer: W) -> io::Result<usize> {
     let mut wtr = csv::WriterBuilder::new()
         .has_headers(false)
         .flexible(true)
         .from_writer(writer);
     let mut count = 0;
-    let mut io_error: Option<io::Error> = None;
-    let result = dict.for_each_entry(|e| {
+    dict.for_each_entry(|e| {
         let mut parts = e.pos.splitn(4, ',');
         let pos_cols: [&str; 4] = std::array::from_fn(|_| parts.next().unwrap_or("*"));
-        let (left_id, right_id, cost) = (
-            e.left_id.to_string(),
-            e.right_id.to_string(),
-            e.cost.to_string(),
-        );
-        wtr.write_record([
+        // 数値は CSV ライターに直接渡し、各行で 3 つの文字列を確保せずに済ませる。
+        wtr.serialize((
             &*e.surface,
-            &left_id,
-            &right_id,
-            &cost,
-            pos_cols[0],
-            pos_cols[1],
-            pos_cols[2],
-            pos_cols[3],
-            &e.conj_type,
-            &e.conj_form,
-            &e.base_form,
-            &e.reading,
-            &e.pronunciation,
-        ])
-        .map_err(|err| {
-            // 書き込み先の io エラーは種類 (BrokenPipe 等) を保ったまま返す
-            let err = match err.into_kind() {
-                csv::ErrorKind::Io(err) => err,
-                kind => io::Error::other(format!("{kind:?}")),
-            };
-            let message = err.to_string();
-            io_error = Some(err);
-            DictError::Invalid(message)
+            e.left_id,
+            e.right_id,
+            e.cost,
+            pos_cols,
+            &*e.conj_type,
+            &*e.conj_form,
+            &*e.base_form,
+            &*e.reading,
+            &*e.pronunciation,
+        ))
+        // csv::Error の一律変換で BrokenPipe などの種類を失わないようにする。
+        .map_err(|err| match err.into_kind() {
+            csv::ErrorKind::Io(err) => err,
+            kind => io::Error::other(format!("{kind:?}")),
         })?;
         count += 1;
         Ok(())
-    });
-    if let Some(e) = io_error {
-        return Err(e);
-    }
-    result?;
+    })?;
     wtr.flush()?;
     Ok(count)
 }

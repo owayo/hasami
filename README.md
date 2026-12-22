@@ -117,6 +117,8 @@ hasami dict path                        # 既定の辞書のパスを確認
 hasami tokenize "形態素解析のテスト"    # --dict を省くと、置いた辞書を使う
 ```
 
+辞書の全エントリを MeCab 形式の CSV（13 列）で書き出すには、`hasami export --dict 辞書のパス --output lex.csv` を使います。表層形のバイト順に並び、同じ表層形のエントリは辞書内の順序を保ちます。
+
 開発時は `make dict-download` でこの版の辞書を `dict/` に取得します。本体のビルドに辞書入力 CSV は不要です。`make dict` で辞書を再構築するときは非公開の入力 CSV が必要です。取得方法と保存先は [配布辞書の説明](https://github.com/owayo/hasami/blob/main/docs/dictionaries.md) にあります。
 
 ## 使い方
