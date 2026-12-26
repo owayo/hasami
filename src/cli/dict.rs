@@ -492,6 +492,54 @@ fn list_row(
     })
 }
 
+// Windows では通常ファイルの下を開いても NotFound になりうる。
+// リンク切れも見落とさず、実在するディレクトリの下だけを未作成とみなす。
+fn is_missing_directory(dir: &Path) -> bool {
+    for path in dir.ancestors() {
+        let path = if path.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            path
+        };
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Ok(_) => return path != dir && path.is_dir(),
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+fn other_dictionary_names(dir: &Path, distributed: &[String]) -> io::Result<Vec<String>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound && is_missing_directory(dir) => {
+            return Ok(Vec::new());
+        }
+        Err(e) => return Err(e),
+    };
+
+    let mut others = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if let Ok(name) = entry.file_name().into_string()
+            && let Some(stem) = name.strip_suffix(".hsd")
+            && !stem.starts_with('.')
+            && !distributed.iter().any(|n| n == stem)
+        {
+            let metadata = entry
+                .path()
+                .metadata()
+                .map_err(|e| io::Error::new(e.kind(), format!("{name}: {e}")))?;
+            if metadata.is_file() {
+                others.push(stem.to_string());
+            }
+        }
+    }
+    others.sort();
+    Ok(others)
+}
+
 fn cmd_dict_list(args: DictListArgs) -> io::Result<()> {
     let dir = dict_dir(args.dir)?;
     let label = args.source.label();
@@ -520,18 +568,12 @@ fn cmd_dict_list(args: DictListArgs) -> io::Result<()> {
             .map(|n| n.to_string())
             .collect(),
     };
-    let mut others: Vec<String> = std::fs::read_dir(&dir)
-        .into_iter()
-        .flatten()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_file())
-        .filter_map(|e| {
-            let name = e.file_name().into_string().ok()?;
-            let stem = name.strip_suffix(".hsd")?.to_string();
-            (!stem.starts_with('.') && !names.contains(&stem)).then_some(stem)
-        })
-        .collect();
-    others.sort();
+    let others = other_dictionary_names(&dir, &names).map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("cannot list dictionaries in {}: {e}", dir.display()),
+        )
+    })?;
     names.extend(others);
 
     let remote = remote.as_ref().map(|catalog| (label.as_str(), catalog));
@@ -801,4 +843,49 @@ fn display_path(path: &Path) -> String {
 fn is_data_dir(dir: &Path) -> bool {
     let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
     hasami::analyzer::data_dir().is_some_and(|d| absolute(&d) == absolute(dir))
+}
+
+#[test]
+fn dict_list_distinguishes_files_from_empty_and_missing_directories() {
+    let list = |dir: &Path| {
+        cmd_dict_list(DictListArgs {
+            dir: Some(dir.to_path_buf()),
+            remote: false,
+            source: DictSource {
+                tag: None,
+                base_url: None,
+            },
+            json: true,
+        })
+    };
+
+    let dir = std::env::temp_dir().join(format!("hasami-dict-list-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let empty = list(&dir);
+    #[cfg(unix)]
+    {
+        let link = dir.join("broken.hsd");
+        std::os::unix::fs::symlink("missing", &link).unwrap();
+        let result = list(&dir);
+        std::fs::remove_file(link).unwrap();
+        assert!(result.unwrap_err().to_string().contains("broken.hsd"));
+    }
+    std::fs::remove_dir(&dir).unwrap();
+    empty.unwrap();
+    list(&dir).unwrap();
+    list(&dir.join("nested")).unwrap();
+
+    let file = Path::new("Cargo.toml");
+    for path in [file.to_path_buf(), file.join("nested")] {
+        let error = list(&path).unwrap_err();
+        assert!(error.to_string().contains(&path.display().to_string()));
+    }
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(dir.with_extension("missing"), &dir).unwrap();
+        let result = list(&dir);
+        std::fs::remove_file(&dir).unwrap();
+        result.unwrap_err();
+    }
 }
