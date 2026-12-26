@@ -1772,8 +1772,8 @@ mod tests {
         let trie = parts.as_trie().unwrap();
         let n = trie.max_code() as usize;
         // 予約したスロット 1..=N は未使用として書く
-        for slot in 1..=n {
-            assert_eq!(parts.nodes[slot], Node::EMPTY, "slot {slot}");
+        for (index, node) in parts.nodes[1..=n].iter().enumerate() {
+            assert_eq!(*node, Node::EMPTY, "slot {}", index + 1);
         }
         // 未使用の base は 0、INTERNAL は base + N < ノード数（末尾を埋めた長さがちょうど max_base + N + 1）
         let mut max_base = 0;

@@ -5,7 +5,8 @@ Rust製の日本語形態素解析エンジン。外部エンジン（MeCab等�
 
 ## 技術スタック
 - **言語**: Rust (2024 edition, MSRV 1.98。let chains を使う)
-- **ツールの版**: `mise.toml` で固定（Rust 1.98.1（minimal + clippy・rustfmt・rust-src）・Python 3.13・Ruby 4.0.10・uv・maturin）。
+- **ツールの版**: `mise.toml` で固定（Rust 1.100.1（minimal + clippy・rustfmt・rust-src）・Python 3.13・Ruby 4.0.10・uv・maturin）。
+  開発用の Rust を更新しても、利用側の最低対応版は各クレートの `rust-version` で管理する。
   `eval/` の uv も mise の Python を使う（`UV_PYTHON_PREFERENCE=only-system`）。
   版ファイル（.python-version など）や cargo install / pip install で入れない。CI は `.github/actions/setup-mise`
   （jdx/mise-action の v5 をコミット SHA で固定し、`minimum_release_age: 14d` と `cache: false` を渡す。mise 自身の版は書かず、
