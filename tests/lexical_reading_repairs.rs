@@ -154,6 +154,7 @@ fn lexical_repair_preserves_valid_yotsugana_names_custom_readings_and_grammar() 
     assert_eq!(format!("{:?}", builder.entries()), before);
 }
 
+#[cfg(feature = "cli")]
 #[test]
 fn repair_command_corrects_reading_even_when_pronunciation_repair_is_disabled() {
     let directory = tempfile::tempdir().unwrap();

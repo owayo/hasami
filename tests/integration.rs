@@ -2342,6 +2342,7 @@ fn test_export_preserves_io_errors() {
 // ==========================================================================
 
 /// `hasami repair` を実行し、書き出された辞書の (表層形, 読み) を返す
+#[cfg(feature = "cli")]
 fn run_cli_repair(name: &str, extra_args: &[&str]) -> Vec<(String, String)> {
     let mut builder = DictBuilder::new();
     builder.add_entry(entry("、", "記号,読点,*,*", "、", "、", "、"));
@@ -2391,6 +2392,7 @@ fn run_cli_repair(name: &str, extra_args: &[&str]) -> Vec<(String, String)> {
 }
 
 /// `--no-pronunciation-repair` は削除リストだけを適用し、記号の読みを変えない
+#[cfg(feature = "cli")]
 #[test]
 fn test_cli_repair_without_pronunciation_repair_keeps_symbol_readings() {
     let entries = run_cli_repair("cli_repair_keep", &["--no-pronunciation-repair"]);
@@ -2406,6 +2408,7 @@ fn test_cli_repair_without_pronunciation_repair_keeps_symbol_readings() {
 }
 
 /// 既定では発音の修復が走るが、記号の読み (記号そのもの) は空にしない
+#[cfg(feature = "cli")]
 #[test]
 fn test_cli_repair_keeps_symbol_readings_by_default() {
     let entries = run_cli_repair("cli_repair_default", &[]);
@@ -2710,6 +2713,7 @@ fn test_demote_common_proper_nouns_requires_target_pos_in_reference() {
 }
 
 /// `hasami repair --demote-common-proper-nouns` は降格してメタデータの repairs に操作を残す
+#[cfg(feature = "cli")]
 #[test]
 fn test_cli_repair_demote_common_proper_nouns() {
     let dir = std::env::temp_dir();
@@ -2981,6 +2985,7 @@ fn test_drop_sentence_like_nouns_by_reference_analysis() {
 
 /// `hasami repair --drop-sentence-like-nouns` は削除してメタデータの repairs に操作を残す。
 /// 参照辞書を `--demote-common-proper-nouns` と共有しても動く
+#[cfg(feature = "cli")]
 #[test]
 fn test_cli_repair_drop_sentence_like_nouns() {
     let dir = std::env::temp_dir();
@@ -3093,6 +3098,7 @@ fn test_drop_quantity_nouns_by_reference_analysis() {
 }
 
 /// `hasami repair --drop-quantity-nouns` は削除してメタデータの repairs に操作を残す
+#[cfg(feature = "cli")]
 #[test]
 fn test_cli_repair_drop_quantity_nouns() {
     let dir = std::env::temp_dir();

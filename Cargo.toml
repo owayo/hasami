@@ -89,6 +89,10 @@ ruzstd = { version = "0.9.1", default-features = false, features = ["std"], opti
 [target.'cfg(windows)'.dependencies]
 winapi-util = { workspace = true, optional = true }
 
+[dev-dependencies]
+# build だけでも辞書の書き出しと再読込をテストする。
+tempfile = "3.27.0"
+
 [profile.release]
 opt-level = 3
 lto = "fat"
