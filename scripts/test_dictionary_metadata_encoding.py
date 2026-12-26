@@ -1,5 +1,6 @@
-"""メタデータ用の説明を、PythonとBashの実プロセスで照合する。"""
+"""IPAdic の準備で生成する CSV とメタデータの説明を実プロセスで照合する。"""
 
+import csv
 import os
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ PREPARE = Path(__file__).resolve().with_name("prepare_ipadic.py")
 
 
 class DictionaryMetadataEncodingTests(unittest.TestCase):
-    """環境の標準出力設定に左右されず日本語を渡せることを検査する。"""
+    """EUC-JP の入力から UTF-8 の CSV と説明を生成する処理を検査する。"""
 
     def setUp(self):
         """公開情報に依存しない最小の合成IPAdicを用意する。"""
@@ -32,6 +33,35 @@ class DictionaryMetadataEncodingTests(unittest.TestCase):
         (self.source / "synthetic.csv").write_bytes(
             "％,0,0,1,名詞,接尾,助数詞,*,*,*,％,パーセント,パーセント\n"
             "〜,0,0,1,記号,一般,*,*,*,*,〜,カラ,カラ\n".encode("euc_jp")
+        )
+
+    def test_cli_preserves_quoted_csv_fields(self):
+        """品詞や表層形にカンマがあっても、別表記と単位の原形を正しい列に書く。"""
+        (self.source / "synthetic.csv").write_bytes(
+            '％,0,0,7,名詞,接尾,助数詞,"A,B",*,*,％,パーセント,パーセント\n'
+            '〜,0,0,8,記号,一般,*,"A,B",*,*,〜,カラ,カラ\n'
+            '〜,0,0,9,記号,一般,*,A,*,*,〜,カラ,カラ\n'
+            '"あ,〜",0,0,10,記号,一般,*,*,*,*,あ,ア,ア\n'.encode("euc_jp")
+        )
+        out = self.root / "output"
+        result = subprocess.run(
+            [sys.executable, PREPARE, self.source, out], capture_output=True, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            (out / "variants.csv").read_text(encoding="utf-8"),
+            '～,0,0,8,記号,一般,*,"A,B",*,*,～,カラ,カラ\n'
+            "～,0,0,9,記号,一般,*,A,*,*,～,カラ,カラ\n"
+            '"あ,～",0,0,10,記号,一般,*,*,*,*,あ,ア,ア\n',
+        )
+        with (out / "units.csv").open(encoding="utf-8", newline="") as file:
+            percent = next(row for row in csv.reader(file) if row[0] == "%")
+        self.assertEqual(
+            percent,
+            [
+                "%", "0", "0", "7", "名詞", "接尾", "助数詞",
+                "A,B", "*", "*", "%", "パーセント", "パーセント",
+            ],
         )
 
     def check_description(self, result):
