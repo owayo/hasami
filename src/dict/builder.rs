@@ -2022,25 +2022,34 @@ impl DictBuilder {
         let mut ranges: Vec<(u32, u32, String)> = Vec::new();
         let mut in_category_section = true;
 
-        for line in content.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
+        for (i, line) in content.lines().enumerate() {
+            let mut fields = line.split_whitespace();
+            let Some(first) = fields.next() else {
+                continue;
+            };
+            if first.starts_with('#') {
                 continue;
             }
 
-            // Unicode範囲マッピング: 0xHHHH or 0xHHHH..0xHHHH CATEGORY
-            if line.starts_with("0x") {
+            // Unicode 範囲マッピング: 0xHHHH または 0xHHHH..0xHHHH と文字種
+            if first.starts_with("0x") || first.contains("..") {
                 in_category_section = false;
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() < 2 {
-                    continue;
-                }
-                let range_part = parts[0];
-                let category = parts[1].to_string();
-
-                if let Some((start, end)) = Self::parse_range(range_part) {
-                    ranges.push((start, end, category));
-                }
+                let invalid = || {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!(
+                            "{}:{}: invalid character range `{first}`",
+                            path.display(),
+                            i + 1
+                        ),
+                    )
+                };
+                let (start, end) = Self::parse_range(first).ok_or_else(invalid)?;
+                let category = fields
+                    .next()
+                    .filter(|name| !name.starts_with('#') && !name.starts_with(".."))
+                    .ok_or_else(invalid)?;
+                ranges.push((start, end, category.to_string()));
                 continue;
             }
 
@@ -2079,16 +2088,21 @@ impl DictBuilder {
     }
 
     pub(crate) fn parse_range(s: &str) -> Option<(u32, u32)> {
-        if let Some(pos) = s.find("..") {
-            let start = u32::from_str_radix(s[2..pos].trim(), 16).ok()?;
-            let end_str = &s[pos + 2..];
-            let end = u32::from_str_radix(end_str.strip_prefix("0x").unwrap_or(end_str).trim(), 16)
-                .ok()?;
-            Some((start, end))
-        } else {
-            let val = u32::from_str_radix(s[2..].trim(), 16).ok()?;
-            Some((val, val))
+        fn hex(digits: &str) -> Option<u32> {
+            if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            u32::from_str_radix(digits, 16).ok()
         }
+
+        let mut parts = s.strip_prefix("0x")?.splitn(2, "..");
+        let start = hex(parts.next()?)?;
+        // 終点の 0x は従来どおり省略できる。
+        let end = match parts.next() {
+            Some(end) => hex(end.strip_prefix("0x").unwrap_or(end))?,
+            None => start,
+        };
+        (start <= end && end <= char::MAX as u32).then_some((start, end))
     }
 
     /// バイト列をUTF-8にデコード（EUC-JP自動検出対応）
@@ -2427,6 +2441,66 @@ mod tests {
         let dict = builder.build().unwrap();
         assert_eq!(dict.matrix_dims(), (5, 4));
         assert!(dict.connection_matrix().is_some());
+    }
+
+    #[test]
+    fn test_load_char_def_rejects_invalid_ranges_with_location() {
+        let path = std::env::temp_dir().join(format!("hasami-{}-bad-char.def", std::process::id()));
+        for line in [
+            "0x005A..0x0041 SYMBOL",
+            "0x0041..GGG SYMBOL",
+            "0xGG..0x005A SYMBOL",
+            "0x0041.. SYMBOL",
+            "0041..0x005A SYMBOL",
+            "0x0041 ..0x005A SYMBOL",
+            "0x0041 # no category",
+            "0x0041..0x005A..0x005F SYMBOL",
+            "0x+0041 SYMBOL",
+            "0x110000 SYMBOL",
+            "0x0041..0x110000 SYMBOL",
+            "0x0041..0x005A",
+        ] {
+            std::fs::write(&path, format!("SYMBOL 1 1 0\n\n# ranges\n{line}\n")).unwrap();
+            let err = DictBuilder::new().load_char_def(&path).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{line}");
+            assert!(
+                err.to_string().contains(&format!("{}:4:", path.display())),
+                "{err}"
+            );
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn test_load_char_def_round_trips_ranges_and_single_characters() {
+        use crate::char_class::CharType;
+
+        let dir = std::env::temp_dir().join(format!("hasami-char-def-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("char.def");
+        std::fs::write(
+            &path,
+            "SYMBOL 1 1 0\n0x0041..0x005A SYMBOL\n0x0030 SYMBOL\n0x10FFFE..10FFFF SYMBOL\n",
+        )
+        .unwrap();
+        let mut builder = DictBuilder::new();
+        builder.load_char_def(&path).unwrap();
+        builder.add_entry(DictEntry {
+            surface: "a".into(),
+            ..Default::default()
+        });
+        let hsd = dir.join("dict.hsd");
+        builder
+            .write_hsd(&hsd, &builder.write_options(), |_, _| {})
+            .unwrap();
+        let dict = Dictionary::load(hsd).unwrap();
+        let classifier = dict.char_classifier();
+        for c in ['A', 'Z', '0', char::MAX] {
+            assert_eq!(classifier.classify_char(c), CharType::Symbol, "{c:?}");
+        }
+        assert_eq!(classifier.classify_char('a'), CharType::Alpha);
+        drop(dict);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
