@@ -43,10 +43,13 @@ usage: python3 scripts/prepare_ipadic.py <mecab-ipadic のディレクトリ> <�
        (辞書のメタデータ `ipadic_patch` に入れる)
 """
 
+import csv
 import os
 import shutil
 import sys
 import unicodedata
+from collections.abc import Iterator
+from io import StringIO
 from pathlib import Path
 
 SYMBOL_CHAR_DEF = "SYMBOL 0 0 0"
@@ -259,30 +262,35 @@ def patch_unk_def(text: str) -> str:
     return "\n".join([*out, SYMBOL_UNK_DEF]) + "\n"
 
 
-def variant_entries(src: Path) -> list[str]:
-    rows = []
+def ipadic_rows(src: Path) -> Iterator[list[str]]:
     for path in sorted(src.glob("*.csv")):
-        for line in decode_like_hasami(path.read_bytes()).splitlines():
-            fields = line.split(",")
-            surface = fields[0]
-            variant = cp932_side(surface)
-            if variant == surface:
-                continue
-            # 原形 (11 列目) が表層形と同じなら、原形も同じ字にする
-            if len(fields) > 10 and fields[10] == surface:
-                fields[10] = variant
-            rows.append(",".join([variant, *fields[1:]]))
+        text = decode_like_hasami(path.read_bytes())
+        for fields in csv.reader(StringIO(text, newline="")):
+            if fields:
+                yield fields
+
+
+def variant_entries(src: Path) -> list[list[str]]:
+    rows = []
+    for fields in ipadic_rows(src):
+        surface = fields[0]
+        variant = cp932_side(surface)
+        if variant == surface:
+            continue
+        fields[0] = variant
+        # 原形 (11 列目) が表層形と同じなら、原形も同じ字にする
+        if len(fields) > 10 and fields[10] == surface:
+            fields[10] = variant
+        rows.append(fields)
     return rows
 
 
-def unit_entries(src: Path) -> list[str]:
+def unit_entries(src: Path) -> list[list[str]]:
     """単位の記号を、IPAdic の「％」(名詞,接尾,助数詞) と同じ文脈 ID・コストの語にする"""
     template = None
-    for path in sorted(src.glob("*.csv")):
-        for line in decode_like_hasami(path.read_bytes()).splitlines():
-            fields = line.split(",")
-            if fields[0] == "％" and fields[4:7] == ["名詞", "接尾", "助数詞"]:
-                template = fields
+    for fields in ipadic_rows(src):
+        if fields[0] == "％" and fields[4:7] == ["名詞", "接尾", "助数詞"]:
+            template = fields
     if template is None:
         sys.exit("IPAdic: ％ (名詞,接尾,助数詞) not found")
     units = dict(UNIT_SYMBOLS)
@@ -292,9 +300,14 @@ def unit_entries(src: Path) -> list[str]:
             units[c] = unicodedata.normalize("NFKC", c)
     units.update(LATIN_UNIT_SQUARES)
     return [
-        ",".join([surface, *template[1:10], surface, reading, reading])
+        [surface, *template[1:10], surface, reading, reading]
         for surface, reading in units.items()
     ]
+
+
+def write_entries(path: Path, rows: list[list[str]]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as file:
+        csv.writer(file, lineterminator=os.linesep).writerows(rows)
 
 
 def link_source(src: Path, dest: Path) -> None:
@@ -325,13 +338,9 @@ def main() -> None:
         patch_unk_def(read_text(src / "unk.def")), encoding="utf-8"
     )
     variants = variant_entries(src)
-    (out / "variants.csv").write_text(
-        "".join(f"{row}\n" for row in variants), encoding="utf-8"
-    )
+    write_entries(out / "variants.csv", variants)
     units = unit_entries(src)
-    (out / "units.csv").write_text(
-        "".join(f"{row}\n" for row in units), encoding="utf-8"
-    )
+    write_entries(out / "units.csv", units)
 
     # Bashのコマンド置換からネイティブCLIのUTF-8メタデータへ渡す。
     # WindowsのCP932を継承しない。
