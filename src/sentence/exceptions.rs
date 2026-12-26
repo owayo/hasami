@@ -58,8 +58,8 @@ pub(crate) fn builtin_matcher() -> &'static Matcher {
 /// - 記号だけの語（英数字・かな・漢字などの文字を 1 字も含まない）
 /// - 2 文字未満の語
 /// - 文末記号で始まる語
-/// - 表の書式（1 行 1 語、`#` で始まる行はコメント）で書けない語: 制御文字（改行を含む）を含む語、
-///   `#` で始まる語、前後に空白がある語
+/// - 制御文字や改行を含む語、`#` で始まる語、前後に空白がある語
+///   （表は 1 行 1 語で、`#` で始まる行はコメント）
 /// - 照合に使えない語（文末記号が 16 個より多い語、256 文字より長い語）
 pub fn extract_candidates<'a>(surfaces: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut words: Vec<String> = surfaces
