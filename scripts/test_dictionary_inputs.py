@@ -181,6 +181,26 @@ class DictionaryWordSelectionTests(unittest.TestCase):
             {path.name: path.read_bytes() for path in self.inputs.glob("*.csv")},
         )
 
+    def test_output_hard_link_to_input_is_rejected(self):
+        self.write_rows("words.csv", [self.row(), self.row("別の語")])
+        source = self.inputs / "words.csv"
+        original = source.read_bytes()
+        self.output.hardlink_to(source)
+        with self.assertRaisesRegex(ValueError, "入力CSV"):
+            select_dictionary_words.write_selection(
+                self.inputs, ["合成語"], self.output
+            )
+        self.assertEqual(source.read_bytes(), original)
+
+    def test_separate_existing_output_is_replaced_without_changing_input(self):
+        self.write_rows("words.csv", [self.row(), self.row("別の語")])
+        source = self.inputs / "words.csv"
+        original = source.read_bytes()
+        self.output.write_bytes(b"previous output")
+        select_dictionary_words.write_selection(self.inputs, ["合成語"], self.output)
+        self.assertEqual(self.read_output(), [self.row()])
+        self.assertEqual(source.read_bytes(), original)
+
     def test_missing_word_fails_without_replacing_output(self):
         self.write_rows("words.csv", [self.row()])
         self.output.write_bytes(b"previous output")

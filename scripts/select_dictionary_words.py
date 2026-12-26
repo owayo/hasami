@@ -69,11 +69,16 @@ def write_selection(input_directory: Path, words: list[str], output: Path) -> No
     """正本を変更せず、検証済みの選択結果だけを別の場所へ書く。
 
     Raises:
-        ValueError: 正本の下への出力を要求した場合や入力が不正な場合。
+        ValueError: 出力先が入力ディレクトリ内か入力CSVと同一、または入力が不正な場合。
 
     """
     if output.resolve().is_relative_to(input_directory.resolve()):
         raise ValueError("出力先は入力ディレクトリの外にしてください")
+    # 入力ディレクトリの外にあるハードリンクは resolve() では判別できない。
+    if output.exists() and any(
+        output.samefile(path) for path in input_directory.glob("*.csv")
+    ):
+        raise ValueError("出力先に入力CSVと同じファイルは指定できません")
     rows = select_words(input_directory, words)
     with output.open("w", encoding="utf-8", newline="") as stream:
         csv.writer(stream, lineterminator="\n").writerows(rows)
