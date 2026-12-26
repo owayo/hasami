@@ -34,6 +34,9 @@ void hasami_free(HasamiAnalyzer *handle);
 HasamiTokenList hasami_tokenize(HasamiAnalyzer *handle, const char *text);
 /* 返されたリストを変更せず、一度だけ解放する。 */
 void hasami_free_tokens(HasamiTokenList list);
+/* 指定したハンドルの解析エラーを返す。エラーがなければ NULL。
+   handle が NULL の場合は同じスレッドの直前の生成・解析の結果を参照する。
+   戻り値の文字列は解放しないこと。 */
 const char *hasami_last_error(const HasamiAnalyzer *handle);
 
 #ifdef __cplusplus
