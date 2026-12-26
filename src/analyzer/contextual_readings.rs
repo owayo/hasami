@@ -407,7 +407,14 @@ mod tests {
         let mut context =
             crate::lattice::ContextualReadingContext::new(input, 0, Some(&mut collected_spans));
         analyzer
-            .tokenize_chunks(input, 0, &mut collected_tokens, &plan, &mut 0, &mut context)
+            .tokenize_chunks(
+                input,
+                0,
+                &mut collected_tokens,
+                (&plan, &mut 0),
+                &mut context,
+                None,
+            )
             .unwrap();
         assert_eq!(collected_spans, actual);
         assert_eq!(format!("{before:?}"), format!("{collected_tokens:?}"));

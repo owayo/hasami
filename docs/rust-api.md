@@ -399,10 +399,14 @@ let fragments: Vec<&str> = sentence::Splitter::default()
 assert_eq!(fragments, ["彼は「今日は休む。", "明日は行く。」", "と言った。"]);
 ```
 
-形態素解析の前分割（ラティスを小さく保つための区切り。`Splitter::chunk_ends`）にも同じ規則を使っているので、
-例外表の語は解析でも割れない。前分割も括弧の対応を見ずに区切るが、閉じ括弧を次の区間に入れ、改行でも区切り、
-空白も除かないので、断片の代わりにはならない。
+形態素解析の前分割は、ラティスを小さく保つために `Splitter::chunk_ends` で区切りの候補を求める。
+括弧の対応を見ず、閉じ括弧は次の区間に入れ、改行でも区切り、空白は除かない。
+`Analyzer` は例外表にない語でも、同じ行の中で辞書の表層形が文末をまたぐときは、そこで前分割しない。
+たとえば独自辞書に「甲!乙」を登録すれば、`tokenize` で「甲!乙」全体が候補になる。
+
 文ごとにトークン列が欲しいときは `Analyzer::tokenize_sentences` を使う（トークンの位置は入力全体のバイト位置）。
+この関数は先に辞書を使わずに文を分ける。文の境界でも「甲!乙」を保護するには、
+`SplitOptions::extra_exceptions` に「甲!乙」を渡す。追加例外は各文の前分割にも適用される。
 
 ```rust
 for (sentence, tokens) in analyzer.tokenize_sentences(text, &SplitOptions::default()) {
