@@ -228,10 +228,15 @@ impl Groups {
 impl Dictionary {
     /// .hsd ファイルを mmap して読み込む
     pub fn load<P: AsRef<Path>>(path: P) -> Result<Self, DictError> {
-        let file = std::fs::File::open(path)?;
+        Self::from_file(&std::fs::File::open(path)?)
+    }
+
+    /// 開いた辞書を mmap する。読み込み後にパスが差し替わっても同じファイルを参照する。
+    /// 使用中のファイルの内容は書き換えないこと。
+    pub fn from_file(file: &std::fs::File) -> Result<Self, DictError> {
         // SAFETY: 読み込み中のファイルを書き換えない規約（モジュールの説明）を前提にする。
         // 中身は下の検査を経てからしか参照しない
-        let mmap = unsafe { Mmap::map(&file)? };
+        let mmap = unsafe { Mmap::map(file)? };
         Self::from_storage(Storage::Mmap(mmap))
     }
 

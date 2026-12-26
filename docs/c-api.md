@@ -10,29 +10,43 @@ mise exec -- cargo rustc --locked --release --lib --no-default-features --featur
 Windows では `target/release/hasami.dll`。`c-api` は `analyzer` を含み、次の例で使う5つの関数を固定名で公開する。
 同じバイナリに固定名を公開できるのは1つの版だけ。v26.12.100 以前は `analyzer` だけで固定名を公開していた。
 
+[公開ヘッダ](../include/hasami.h)をインクルードする。次を `sample.c` に保存し、辞書のパスを引数で渡す。
+
 ```c
+#include <stdio.h>
 #include "hasami.h"
 
-HasamiAnalyzer* analyzer = hasami_new("dict/ipadic-neologd.hsd");
-if (!analyzer) {
-    fprintf(stderr, "load error: %s\n", hasami_last_error(NULL));
-    return 1;
-}
+int main(int argc, char **argv) {
+    if (argc != 2) return 2;
+    HasamiAnalyzer* analyzer = hasami_new(argv[1]);
+    if (!analyzer) {
+        fprintf(stderr, "load error: %s\n", hasami_last_error(NULL));
+        return 1;
+    }
 
-HasamiTokenList tokens = hasami_tokenize(analyzer, "東京都に住んでいる");
-const char* error = hasami_last_error(analyzer);
-if (error) {
-    fprintf(stderr, "tokenize error: %s\n", error);
+    HasamiTokenList tokens = hasami_tokenize(analyzer, "東京都に住んでいる");
+    const char* error = hasami_last_error(analyzer);
+    if (error) {
+        fprintf(stderr, "tokenize error: %s\n", error);
+        hasami_free(analyzer);
+        return 1;
+    }
+
+    for (uint32_t i = 0; i < tokens.len; i++) {
+        printf("%s\t%s\n", tokens.tokens[i].surface, tokens.tokens[i].pos);
+    }
+
+    hasami_free_tokens(tokens);
     hasami_free(analyzer);
-    return 1;
+    return 0;
 }
+```
 
-for (uint32_t i = 0; i < tokens.len; i++) {
-    printf("%s\t%s\n", tokens.tokens[i].surface, tokens.tokens[i].pos);
-}
+macOS・Linux ではリポジトリのルートでビルドして実行できる。
 
-hasami_free_tokens(tokens);
-hasami_free(analyzer);
+```shell
+cc -std=c11 -Iinclude sample.c -Ltarget/release -lhasami -Wl,-rpath,"$PWD/target/release" -o sample
+./sample dict/ipadic-neologd.hsd
 ```
 
 `HasamiToken` のフィールドは `surface`・`start`・`end`・`pos`・`conj_type`・`conj_form`・`base_form`・`reading`・
