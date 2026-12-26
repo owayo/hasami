@@ -2,7 +2,7 @@
 
 use crate::hsd::{DictError, Dictionary};
 use crate::lattice::{ContextualReadingContext, LatticeWorkspace, Token};
-use crate::sentence::{Sentence, SplitOptions, Splitter};
+use crate::sentence::{Sentence, SplitOptions, Splitter, is_sentence_ender};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -130,7 +130,7 @@ impl Analyzer {
         let mut tokens = Vec::with_capacity(input.len() / 3);
         let plan = crate::numeric::AsciiPlan::with_dictionary(input, 0, &self.dict)?;
         let mut context = ContextualReadingContext::new(input, 0, None);
-        self.tokenize_chunks(input, 0, &mut tokens, &plan, &mut 0, &mut context)?;
+        self.tokenize_chunks(input, 0, &mut tokens, (&plan, &mut 0), &mut context, None)?;
         Ok(tokens)
     }
 
@@ -154,7 +154,7 @@ impl Analyzer {
         let mut spans = Vec::new();
         let plan = crate::numeric::AsciiPlan::with_dictionary(input, 0, &self.dict)?;
         let mut context = ContextualReadingContext::new(input, 0, Some(&mut spans));
-        self.tokenize_chunks(input, 0, &mut tokens, &plan, &mut 0, &mut context)?;
+        self.tokenize_chunks(input, 0, &mut tokens, (&plan, &mut 0), &mut context, None)?;
         // 判定ごとの収集順は別でも、公開照会は元入力の座標順に返す。
         // 各補正の対象語は互いに異なり、同一トークンを二度記録しない。
         spans.sort_unstable_by_key(|span| (span.start, span.end));
@@ -209,40 +209,72 @@ impl Analyzer {
         literal_identifier::normalize(self, input)
     }
 
-    /// 入力を文末記号・改行の直後で区間に分け、区間ごとに解析する（ラティスを小さく保つ）
-    ///
-    /// 区切りは [`Splitter::chunk_ends`]。文末記号を含む語（`Hey!Say!JUMP`、`Yahoo!ニュース` など、
-    /// 例外表の語）の内側では区切らないので、辞書の語が前分割で割れない。トークンの位置は
-    /// `offset` を足した入力全体のバイト位置にする。
+    /// 前分割の候補のうち、辞書語がまたぐ文末だけを取り除く。
+    /// 改行と入力末は必ず残し、辞書を引く範囲も行末までに限る。
+    fn protect_dictionary_words(&mut self, input: &str) -> Result<(), DictError> {
+        if self.chunk_ends.len() < 2 {
+            return Ok(());
+        }
+        let trie = self.dict.view().trie;
+        let mut from = 0;
+        for line in self
+            .chunk_ends
+            .split_inclusive_mut(|&end| !input[..end].ends_with(is_sentence_ender))
+        {
+            let Some((&mut limit, candidates)) = line.split_last_mut() else {
+                continue;
+            };
+            let mut protected_until = 0;
+            for end in candidates {
+                // 同じ語が複数の文末をまたいでも、各開始位置から引くのは一度だけ。
+                // 辞書にない字より前からは文末に届かないので、後ろから調べる。
+                for (i, c) in input[from..*end].char_indices().rev() {
+                    if trie.char_code(c) == 0 {
+                        break;
+                    }
+                    trie.common_prefix_search(&input[..limit], from + i, |pos, _| {
+                        protected_until = protected_until.max(pos);
+                    })?;
+                }
+                from = *end;
+                if *end < protected_until {
+                    *end = 0;
+                }
+            }
+            from = limit;
+        }
+        self.chunk_ends.retain(|&end| end != 0);
+        Ok(())
+    }
+
+    /// 文ごとの解析では文分割と同じ例外表を使い、通常の解析では既定の例外表を使う。
+    /// トークンの位置は `offset` を足した入力全体のバイト位置にする。
     fn tokenize_chunks(
         &mut self,
         input: &str,
         offset: usize,
         out: &mut Vec<Token>,
-        plan: &crate::numeric::AsciiPlan,
-        cursor: &mut usize,
+        (plan, cursor): (&crate::numeric::AsciiPlan, &mut usize),
         contextual_readings: &mut ContextualReadingContext<'_>,
+        splitter: Option<&Splitter>,
     ) -> Result<(), DictError> {
-        let mut ends = std::mem::take(&mut self.chunk_ends);
-        self.splitter.chunk_ends_into(input, &mut ends);
+        splitter
+            .unwrap_or(&self.splitter)
+            .chunk_ends_into(input, &mut self.chunk_ends);
+        self.protect_dictionary_words(input)?;
         let mut start = 0;
-        let mut result = Ok(());
-        for &end in &ends {
-            result = self.workspace.tokenize_into_prepared_collecting(
+        for &end in &self.chunk_ends {
+            self.workspace.tokenize_into_prepared_collecting(
                 &input[start..end],
                 &self.dict,
                 offset + start,
                 out,
                 (plan, cursor),
                 contextual_readings,
-            );
-            if result.is_err() {
-                break;
-            }
+            )?;
             start = end;
         }
-        self.chunk_ends = ends;
-        result
+        Ok(())
     }
 
     /// テキストを文に分け（[`crate::sentence`] の規則）、文ごとの範囲とトークン列を返す
@@ -278,9 +310,9 @@ impl Analyzer {
                 &text[range.clone()],
                 range.start,
                 &mut tokens,
-                &plan,
-                &mut cursor,
+                (&plan, &mut cursor),
                 &mut context,
+                Some(&splitter),
             )?;
             out.push((sentence, tokens));
         }
@@ -540,6 +572,79 @@ mod tests {
         let tokens = analyzer.tokenize("Hey!Say!JUMPのライブ。");
         let surfaces: Vec<&str> = tokens.iter().map(|t| &*t.surface).collect();
         assert_eq!(surfaces[..3], ["Hey!Say!JUMP", "の", "ライブ"]);
+    }
+
+    #[test]
+    fn test_chunking_keeps_dictionary_words_across_enders() {
+        let mut builder = DictBuilder::new();
+        for surface in ["甲!乙", "甲乙", "甲!乙？丙", "丁。戊\n己", "丁。"] {
+            builder.add_entry(DictEntry {
+                surface: surface.into(),
+                pos: "名詞,一般,*,*".into(),
+                base_form: surface.into(),
+                reading: "コウオツ".into(),
+                ..Default::default()
+            });
+        }
+        let mut analyzer = Analyzer::from_dict(builder.build().unwrap());
+        for word in ["甲!乙", "甲乙", "甲!乙？丙"] {
+            let tokens = analyzer.try_tokenize(word).unwrap();
+            assert_eq!(tokens.len(), 1, "{word}");
+            assert!(tokens[0].is_known);
+            assert_eq!(&*tokens[0].surface, word);
+            assert_eq!(&*tokens[0].reading, "コウオツ");
+        }
+
+        // 辞書語の外の文末、改行、改行をまたぐ語の中の文末は区切ったまま。
+        let text = "甲乙甲!乙。丁。戊\n己";
+        let tokens = analyzer.try_tokenize(text).unwrap();
+        assert_eq!(
+            analyzer.chunk_ends,
+            [
+                "甲乙甲!乙。".len(),
+                "甲乙甲!乙。丁。".len(),
+                "甲乙甲!乙。丁。戊\n".len(),
+                text.len()
+            ]
+        );
+        assert_eq!(&*tokens[0].surface, "甲乙");
+        assert_eq!(&*tokens[1].surface, "甲!乙");
+        for token in tokens {
+            assert_eq!(&*token.surface, &text[token.start..token.end]);
+        }
+
+        let options = SplitOptions {
+            extra_exceptions: &["甲!乙"],
+            ..Default::default()
+        };
+        let sentences = analyzer
+            .try_tokenize_sentences("甲乙。甲!乙", &options)
+            .unwrap();
+        assert_eq!(sentences.len(), 2);
+        let tokens = &sentences[1].1;
+        assert_eq!(tokens.len(), 1);
+        assert!(tokens[0].is_known);
+        assert_eq!(
+            tokens[0].start..tokens[0].end,
+            "甲乙。".len().."甲乙。甲!乙".len()
+        );
+    }
+
+    #[test]
+    fn test_chunking_uses_extra_exceptions_only_for_this_call() {
+        // 辞書にない語でも、文分割に渡した例外が文内の前分割まで届く。
+        let mut analyzer = make_analyzer();
+        let text = "甲!乙";
+        let options = SplitOptions {
+            extra_exceptions: &[text],
+            use_builtin_exceptions: false,
+            ..Default::default()
+        };
+        let sentences = analyzer.try_tokenize_sentences(text, &options).unwrap();
+        assert_eq!(sentences.len(), 1);
+        assert_eq!(analyzer.chunk_ends, [text.len()]);
+        analyzer.try_tokenize(text).unwrap();
+        assert_eq!(analyzer.chunk_ends, ["甲!".len(), text.len()]);
     }
 
     #[test]
