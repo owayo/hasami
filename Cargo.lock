@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "hasami"
-version = "26.12.104"
+version = "26.12.105"
 dependencies = [
  "bytemuck",
  "clap",
@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "hasami-python"
-version = "26.12.104"
+version = "26.12.105"
 dependencies = [
  "clap",
  "hasami",
