@@ -63,7 +63,7 @@ fn is_valid_key(key: &str) -> bool {
 }
 
 impl Meta {
-    /// 必須キーだけを持つメタデータ
+    /// 必須キーだけを持つメタデータ。`name` に LF・CR があれば [`Self::to_bytes`] でエラーになる。
     pub fn new(name: &str, pos_scheme: PosScheme) -> Self {
         let mut meta = Meta {
             entries: Vec::new(),
@@ -81,8 +81,7 @@ impl Meta {
             .map(|(_, v)| v.as_str())
     }
 
-    /// 値を設定する（既にあれば置き換え、なければ末尾に足す）
-    pub fn set(&mut self, key: &str, value: &str) -> Result<(), DictError> {
+    fn validate_entry(key: &str, value: &str) -> Result<(), DictError> {
         if !is_valid_key(key) {
             return Err(DictError::invalid(format!(
                 "invalid metadata key `{key}` (use [a-z0-9_]+)"
@@ -98,6 +97,12 @@ impl Meta {
                 "pos_scheme must be `ipadic` or `unidic`, not `{value}`"
             )));
         }
+        Ok(())
+    }
+
+    /// 値を設定する（既にあれば置き換え、なければ末尾に足す）
+    pub fn set(&mut self, key: &str, value: &str) -> Result<(), DictError> {
+        Self::validate_entry(key, value)?;
         match self.entries.iter_mut().find(|(k, _)| k == key) {
             Some(entry) => entry.1 = value.to_owned(),
             None => self.entries.push((key.to_owned(), value.to_owned())),
@@ -129,6 +134,7 @@ impl Meta {
     pub fn to_bytes(&self) -> Result<Vec<u8>, DictError> {
         let mut out = String::new();
         for (k, v) in &self.entries {
+            Self::validate_entry(k, v)?;
             out.push_str(k);
             out.push('=');
             out.push_str(v);

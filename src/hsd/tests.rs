@@ -326,6 +326,30 @@ fn file_roundtrip_keeps_metadata() {
 }
 
 #[test]
+fn line_breaks_in_dictionary_names_prevent_creating_or_replacing_a_file() {
+    let dir = temp_dir();
+    let path = dir.join("sample.hsd");
+    let builder = sample_builder();
+    let mut opts = builder.write_options();
+    opts.meta.set(meta::KEY_SOURCES, "test@1").unwrap();
+    builder.write_hsd(&path, &opts, |_, _| {}).unwrap();
+    let original = std::fs::read(&path).unwrap();
+
+    for name in ["foo\nbar", "foo\rbar", "foo\nextra=value"] {
+        opts.meta = Meta::new(name, PosScheme::Ipadic);
+        for output in [&path, &dir.join("new.hsd")] {
+            let error = builder.write_hsd(output, &opts, |_, _| {}).unwrap_err();
+            assert!(matches!(error, DictError::Invalid(_)), "{error}");
+        }
+    }
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    let dict = Dictionary::load(&path).unwrap();
+    assert_eq!(dict.meta().get(meta::KEY_SOURCES), Some("test@1"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn an_existing_temporary_file_and_destination_are_not_overwritten() {
     let dir = temp_dir();
     let path = dir.join("sample.hsd");
