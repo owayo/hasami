@@ -1,0 +1,341 @@
+{
+  "schema": 1,
+  "date": "2026-12-26T03:47:27.239692+00:00",
+  "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+  "cpu": "Apple M2",
+  "cpu_count": 8,
+  "cache": "OS page cache uncontrolled; warmed by validation, not cold",
+  "scope": "surface+utf8-span; output formatting outside API interval",
+  "corpus": {
+    "path": "corpora/botchan.txt",
+    "lines": 482,
+    "size": 265281,
+    "sha256": "710c0ab73499adc3aec9df91c0e5926fc32cb2392b9e3d36c52e21443feea4db"
+  },
+  "config": {
+    "corpus": "corpora/botchan.txt",
+    "gold": "fixtures/gold.jsonl",
+    "analyzers": [
+      {
+        "name": "hasami-ipadic",
+        "engine": "hasami",
+        "dictionary": "data/dictionaries/ipadic.hsd"
+      },
+      {
+        "name": "hasami-neologd",
+        "engine": "hasami",
+        "dictionary": "data/dictionaries/ipadic-neologd.hsd"
+      },
+      {
+        "name": "hasami-merged",
+        "engine": "hasami",
+        "dictionary": "data/dictionaries/ipadic-neologd-sudachi.hsd"
+      },
+      {
+        "name": "hasami-python-ipadic",
+        "engine": "hasami-python",
+        "dictionary": "data/dictionaries/ipadic.hsd"
+      },
+      {
+        "name": "hasami-python-neologd",
+        "engine": "hasami-python",
+        "dictionary": "data/dictionaries/ipadic-neologd.hsd"
+      },
+      {
+        "name": "hasami-python-merged",
+        "engine": "hasami-python",
+        "dictionary": "data/dictionaries/ipadic-neologd-sudachi.hsd"
+      },
+      {
+        "name": "mecab-ipadic",
+        "engine": "mecab",
+        "dictionary": "data/dictionaries/mecab-ipadic"
+      },
+      {
+        "name": "mecab-python-ipadic",
+        "engine": "mecab-python",
+        "dictionary": "data/dictionaries/mecab-ipadic"
+      },
+      {
+        "name": "sudachi-java-A",
+        "engine": "sudachi-java",
+        "dictionary": "data/dictionaries/sudachi-core.dic",
+        "mode": "A",
+        "jvm_args": [
+          "-Xms256m",
+          "-Xmx1g"
+        ]
+      },
+      {
+        "name": "sudachi-rs-A",
+        "engine": "sudachi-rs",
+        "dictionary": "data/dictionaries/sudachi-core.dic",
+        "mode": "A"
+      },
+      {
+        "name": "sudachi-python-A",
+        "engine": "sudachi-python",
+        "dictionary": "data/dictionaries/sudachi-core.dic",
+        "mode": "A"
+      }
+    ]
+  },
+  "rounds": 6,
+  "warmup": 5,
+  "iterations": 10,
+  "tools": {
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "python": "Python 3.14.8",
+    "java": "openjdk version \"27\" 2026-09-15\nOpenJDK Runtime Environment Temurin-27+35 (build 27+35)\nOpenJDK 64-Bit Server VM Temurin-27+35 (build 27+35, mixed mode, sharing)",
+    "hyperfine": "hyperfine 2.0.0"
+  },
+  "analyzers": {
+    "hasami-ipadic": {
+      "dictionary": {
+        "size": 15714338,
+        "sha256": "f2c5e56b300fae5767a6d559dc0f1b6d454218aa8b3db4fa7033ebc321396b3e"
+      },
+      "expected": [
+        57108,
+        "01e7608f18ca3fc5"
+      ],
+      "emitted_fields_sha256": "7d0b4ce6844da2ffaeb958a7065a42145cb645c02ca5f421398f12872815a027"
+    },
+    "hasami-neologd": {
+      "dictionary": {
+        "size": 196622946,
+        "sha256": "8e0a39051518ff779d7a97f256e2f5c89236d64ac1c8e40aaaa939544328498e"
+      },
+      "expected": [
+        56290,
+        "df68f38e4cd3437f"
+      ],
+      "emitted_fields_sha256": "6df62c2161df020f3b4d05a2347c8d513bef56675f3d0749ccff1cfd481ff10e"
+    },
+    "hasami-merged": {
+      "dictionary": {
+        "size": 210842466,
+        "sha256": "12a7968e6a4f1a6ad4d77caa1b020f49844b3dc0965b71549fb2180126b3152d"
+      },
+      "expected": [
+        55867,
+        "508fc4070ebab774"
+      ],
+      "emitted_fields_sha256": "f1babc2bc86482a985379f96f543a969b67a0929286dbdccae252e24bdccf2d0"
+    },
+    "hasami-python-ipadic": {
+      "dictionary": {
+        "size": 15714338,
+        "sha256": "f2c5e56b300fae5767a6d559dc0f1b6d454218aa8b3db4fa7033ebc321396b3e"
+      },
+      "expected": [
+        57108,
+        "01e7608f18ca3fc5"
+      ],
+      "emitted_fields_sha256": "7d0b4ce6844da2ffaeb958a7065a42145cb645c02ca5f421398f12872815a027"
+    },
+    "hasami-python-neologd": {
+      "dictionary": {
+        "size": 196622946,
+        "sha256": "8e0a39051518ff779d7a97f256e2f5c89236d64ac1c8e40aaaa939544328498e"
+      },
+      "expected": [
+        56290,
+        "df68f38e4cd3437f"
+      ],
+      "emitted_fields_sha256": "6df62c2161df020f3b4d05a2347c8d513bef56675f3d0749ccff1cfd481ff10e"
+    },
+    "hasami-python-merged": {
+      "dictionary": {
+        "size": 210842466,
+        "sha256": "12a7968e6a4f1a6ad4d77caa1b020f49844b3dc0965b71549fb2180126b3152d"
+      },
+      "expected": [
+        55867,
+        "508fc4070ebab774"
+      ],
+      "emitted_fields_sha256": "f1babc2bc86482a985379f96f543a969b67a0929286dbdccae252e24bdccf2d0"
+    },
+    "mecab-ipadic": {
+      "dictionary": {
+        "files": {
+          "char.bin": {
+            "size": 262496,
+            "sha256": "81bba502ae48fa005a374819f15e44452eb68086a8b323ec20a044d514400832"
+          },
+          "dicrc": {
+            "size": 693,
+            "sha256": "add6bb131a75e69478961ea59712541ace3779f7c5daa4da80d281f097c9d4d1"
+          },
+          "left-id.def": {
+            "size": 55910,
+            "sha256": "6d07aea525bc9730a4a07d12cc9f50abef4700431c938840b68896e79c761fe4"
+          },
+          "matrix.bin": {
+            "size": 3463716,
+            "sha256": "ee44d7350cdcb680ebd699f83e121be1dc63310f8832d55bcb537a068177611a"
+          },
+          "pos-id.def": {
+            "size": 1477,
+            "sha256": "6a8a84243800970fd33327800d71477dbcacb3af71a7de572e1a98ce18f7fafb"
+          },
+          "rewrite.def": {
+            "size": 6241,
+            "sha256": "df412c702cfa8e061500ee9aa77c0e4d4e182eee2790b05cbe8be7adf784bc03"
+          },
+          "right-id.def": {
+            "size": 55910,
+            "sha256": "6d07aea525bc9730a4a07d12cc9f50abef4700431c938840b68896e79c761fe4"
+          },
+          "sys.dic": {
+            "size": 49198251,
+            "sha256": "db63ac77a468ec0c2f7fe01748013b72a0f80d41058d1f50b9affd958ecc7fa0"
+          },
+          "unk.dic": {
+            "size": 5690,
+            "sha256": "0fe65cbed6237cd0ef8a5eeab67015586a554484b86f1168cfa3edc041f4627a"
+          }
+        },
+        "sha256": "39c7b09cf4983eb6b33719f54fde57ecccfc1f4d26947511d7857b33062745a7"
+      },
+      "expected": [
+        57070,
+        "7c83b8a32df1dbaf"
+      ],
+      "emitted_fields_sha256": "8b2d3ef188312f86420cf99d372064b185122ed54cec992cda627041d675b92f"
+    },
+    "mecab-python-ipadic": {
+      "dictionary": {
+        "files": {
+          "char.bin": {
+            "size": 262496,
+            "sha256": "81bba502ae48fa005a374819f15e44452eb68086a8b323ec20a044d514400832"
+          },
+          "dicrc": {
+            "size": 693,
+            "sha256": "add6bb131a75e69478961ea59712541ace3779f7c5daa4da80d281f097c9d4d1"
+          },
+          "left-id.def": {
+            "size": 55910,
+            "sha256": "6d07aea525bc9730a4a07d12cc9f50abef4700431c938840b68896e79c761fe4"
+          },
+          "matrix.bin": {
+            "size": 3463716,
+            "sha256": "ee44d7350cdcb680ebd699f83e121be1dc63310f8832d55bcb537a068177611a"
+          },
+          "pos-id.def": {
+            "size": 1477,
+            "sha256": "6a8a84243800970fd33327800d71477dbcacb3af71a7de572e1a98ce18f7fafb"
+          },
+          "rewrite.def": {
+            "size": 6241,
+            "sha256": "df412c702cfa8e061500ee9aa77c0e4d4e182eee2790b05cbe8be7adf784bc03"
+          },
+          "right-id.def": {
+            "size": 55910,
+            "sha256": "6d07aea525bc9730a4a07d12cc9f50abef4700431c938840b68896e79c761fe4"
+          },
+          "sys.dic": {
+            "size": 49198251,
+            "sha256": "db63ac77a468ec0c2f7fe01748013b72a0f80d41058d1f50b9affd958ecc7fa0"
+          },
+          "unk.dic": {
+            "size": 5690,
+            "sha256": "0fe65cbed6237cd0ef8a5eeab67015586a554484b86f1168cfa3edc041f4627a"
+          }
+        },
+        "sha256": "39c7b09cf4983eb6b33719f54fde57ecccfc1f4d26947511d7857b33062745a7"
+      },
+      "expected": [
+        57070,
+        "7c83b8a32df1dbaf"
+      ],
+      "emitted_fields_sha256": "8b2d3ef188312f86420cf99d372064b185122ed54cec992cda627041d675b92f"
+    },
+    "sudachi-java-A": {
+      "dictionary": {
+        "size": 202236003,
+        "sha256": "e815659f6ad6f6118725103d47d317d660276ff3a15f668f8fc123ec3c4e6646"
+      },
+      "expected": [
+        58037,
+        "1e89f523cd857c16"
+      ],
+      "emitted_fields_sha256": "3544d4bcd786742226a08b7b56c974b40bced63cd1db7ac20ce77a097ed4d7c6"
+    },
+    "sudachi-rs-A": {
+      "dictionary": {
+        "size": 202236003,
+        "sha256": "e815659f6ad6f6118725103d47d317d660276ff3a15f668f8fc123ec3c4e6646"
+      },
+      "expected": [
+        58037,
+        "1e89f523cd857c16"
+      ],
+      "emitted_fields_sha256": "3544d4bcd786742226a08b7b56c974b40bced63cd1db7ac20ce77a097ed4d7c6"
+    },
+    "sudachi-python-A": {
+      "dictionary": {
+        "size": 202236003,
+        "sha256": "e815659f6ad6f6118725103d47d317d660276ff3a15f668f8fc123ec3c4e6646"
+      },
+      "expected": [
+        58037,
+        "1e89f523cd857c16"
+      ],
+      "emitted_fields_sha256": "3544d4bcd786742226a08b7b56c974b40bced63cd1db7ac20ce77a097ed4d7c6"
+    }
+  },
+  "implementations": {
+    "hasami": {
+      "version": "26.12.104",
+      "commit": "975bbe208a14fd76ff1ec1ae0ed4e7ea97d11647",
+      "source": "https://github.com/owayo/hasami",
+      "reference": "975bbe208a14fd76ff1ec1ae0ed4e7ea97d11647",
+      "python_package_version": "26.12.104"
+    }
+  },
+  "binding_output_comparisons": [
+    {
+      "native": "hasami-ipadic",
+      "python": "hasami-python-ipadic",
+      "fields": "surface/start/end/pos/reading/lemma",
+      "identical": true
+    },
+    {
+      "native": "hasami-neologd",
+      "python": "hasami-python-neologd",
+      "fields": "surface/start/end/pos/reading/lemma",
+      "identical": true
+    },
+    {
+      "native": "hasami-merged",
+      "python": "hasami-python-merged",
+      "fields": "surface/start/end/pos/reading/lemma",
+      "identical": true
+    },
+    {
+      "native": "mecab-ipadic",
+      "python": "mecab-python-ipadic",
+      "fields": "surface/start/end/pos/reading/lemma",
+      "identical": true
+    },
+    {
+      "native": "sudachi-rs-A",
+      "python": "sudachi-python-A",
+      "fields": "surface/start/end/pos/reading/lemma",
+      "identical": true
+    }
+  ],
+  "memory_gib": 24,
+  "versions": {
+    "MeCab": "0.996",
+    "mecab-python3": "1.0.12",
+    "Sudachi Java": "0.8.2",
+    "sudachi.rs": "0.7.0",
+    "SudachiPy": "0.7.0",
+    "SudachiDict": "20261015 core V1",
+    "hasami dictionaries": "v26.12.104 (HSD v6)"
+  },
+  "cli_runs": 10
+}
