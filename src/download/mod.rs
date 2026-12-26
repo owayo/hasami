@@ -170,16 +170,24 @@ impl Catalog {
 
     /// 項目の書き方と、名前・ファイル名が重ならないことを確かめる
     pub fn validate(&self) -> Result<(), String> {
-        for (i, dict) in self.dictionaries.iter().enumerate() {
+        use std::collections::HashSet;
+
+        let mut names = HashSet::new();
+        let mut targets = HashSet::new();
+        let mut compressed_files = HashSet::new();
+        for dict in &self.dictionaries {
             dict.validate()?;
-            if self.dictionaries[..i]
-                .iter()
-                .any(|d| d.name == dict.name || d.local_file() == dict.local_file())
-            {
+            if !names.insert(dict.name.as_str()) || !targets.insert(dict.local_file()) {
                 return Err(format!("duplicate dictionary: {}", dict.name));
             }
+            // 持ち込み時には圧縮ファイル名だけで辞書を特定する。
+            if let Some(c) = &dict.compressed
+                && !compressed_files.insert(c.file.as_str())
+            {
+                return Err(format!("duplicate compressed file: {}", c.file));
+            }
         }
-        if !self.recommended.is_empty() && self.find(&self.recommended).is_none() {
+        if !self.recommended.is_empty() && !names.contains(self.recommended.as_str()) {
             return Err(format!(
                 "the recommended dictionary is not listed: {}",
                 self.recommended

@@ -250,6 +250,14 @@ hasami info --dict dict.hsd --verify
 hasami export --dict dict.hsd --output lex.csv
 ```
 
+`export`・`export-sentence-exceptions`・`dict manifest` の出力先には、入力辞書とは別のファイルを指定する。
+同じファイルへのリンクも拒否する。`dict manifest` は目録に載せる圧縮版も保護する。
+独自の目録では、辞書名・配置後のファイル名・圧縮ファイル名をそれぞれ一意にする。
+同名の圧縮ファイルが複数の項目にあると、`dict install` でどの辞書を配置すべきか判別できない。
+
+UniDic の CSV を `scripts/convert-unidic-csv.py` で変換するときも、入力と出力のディレクトリを分ける。
+出力先が入力 CSV のいずれかを指す場合は、対象ファイルを切り詰める前に停止する。
+
 ## 辞書形式 (.hsd)
 
 `.hsd` は v6 形式（64 バイトのヘッダ + セクション表 + 64 バイト境界のセクション）。mmap してそのまま参照するので、

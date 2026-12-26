@@ -309,34 +309,16 @@ fn open_export_file(
     dict_path: &Path,
     output: &Path,
 ) -> io::Result<std::fs::File> {
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(output)?;
-    // デバイスやパイプはそのまま書く。Windows の NUL では metadata を取得できない。
-    #[cfg(windows)]
-    let regular_file = winapi_util::file::typ(&file)?.is_disk();
-    #[cfg(not(windows))]
-    let regular_file = file.metadata()?.is_file();
-    if !regular_file {
-        return Ok(file);
-    }
-    let destination = same_file::Handle::from_file(file.try_clone()?)?;
-    if destination == *input
-        || match same_file::Handle::from_path(dict_path) {
-            Ok(current) => destination == current,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => false,
-            Err(e) => return Err(e),
+    cli::dict::open_checked_output(output, |destination| {
+        if destination == input {
+            return Ok(true);
         }
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "出力先が入力辞書と同じファイルです",
-        ));
-    }
-    file.set_len(0)?;
-    Ok(file)
+        match same_file::Handle::from_path(dict_path) {
+            Ok(current) => Ok(destination == &current),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
+    })
 }
 
 fn cmd_export(dict_path: &Path, output: Option<&Path>) -> io::Result<()> {
@@ -483,6 +465,60 @@ mod tests {
                 assert_eq!(std::fs::read(&path).unwrap(), before);
             }
         }
+    }
+
+    #[test]
+    fn manifest_preserves_raw_and_compressed_dictionaries_and_their_aliases() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut builder = hasami::dict::DictBuilder::new();
+        builder.add_entry(hasami::DictEntry {
+            surface: "猫".into(),
+            ..Default::default()
+        });
+        for name in hasami::analyzer::DISTRIBUTED_DICTS {
+            let path = dir.path().join(format!("{name}.hsd"));
+            builder
+                .write_hsd(&path, &Default::default(), |_, _| {})
+                .unwrap();
+        }
+        let raw = dir.path().join("ipadic.hsd");
+        let compressed = raw.with_extension("hsd.zst");
+        let packed = ruzstd::encoding::compress_to_vec(
+            &std::fs::read(&raw).unwrap()[..],
+            ruzstd::encoding::CompressionLevel::Fastest,
+        );
+        std::fs::write(&compressed, packed).unwrap();
+        let manifest = |output: &Path| {
+            let cli = Cli::try_parse_from([
+                std::ffi::OsStr::new("hasami"),
+                "dict".as_ref(),
+                "manifest".as_ref(),
+                dir.path().as_os_str(),
+                "-o".as_ref(),
+                output.as_os_str(),
+            ])
+            .unwrap();
+            let Commands::Dict { command } = cli.command else {
+                unreachable!()
+            };
+            command.run()
+        };
+        for input in [&raw, &compressed] {
+            let alias = input.with_extension("json");
+            std::fs::hard_link(input, &alias).unwrap();
+            let before = std::fs::read(input).unwrap();
+            for path in [input, &alias] {
+                assert_eq!(
+                    manifest(path).unwrap_err().kind(),
+                    io::ErrorKind::InvalidInput
+                );
+                assert_eq!(std::fs::read(input).unwrap(), before);
+            }
+        }
+        let output = dir.path().join("dictionaries.json");
+        std::fs::write(&output, vec![b'x'; 4096]).unwrap();
+        manifest(&output).unwrap();
+        hasami::download::Catalog::parse(&std::fs::read_to_string(output).unwrap()).unwrap();
     }
 
     #[test]

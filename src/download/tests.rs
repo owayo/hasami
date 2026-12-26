@@ -167,6 +167,22 @@ fn the_catalog_checks_hashes_duplicates_and_the_recommendation() {
 }
 
 #[test]
+fn compressed_file_must_identify_one_dictionary() {
+    let mut catalog = sample_catalog();
+    let mut other = catalog.dictionaries[0].clone();
+    other.name = "other".into();
+    other.file = "other.hsd".into();
+    catalog.dictionaries.push(other);
+    for _ in 0..2 {
+        let error = Catalog::parse(&catalog.to_json()).unwrap_err();
+        assert!(error.contains("duplicate compressed file"), "{error}");
+        catalog.dictionaries.reverse();
+    }
+    catalog.dictionaries[1].compressed = None;
+    catalog.validate().unwrap();
+}
+
+#[test]
 fn the_format_version_must_match() {
     let catalog = sample_catalog();
     assert!(catalog.check_format().is_ok());

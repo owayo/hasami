@@ -11,13 +11,28 @@ import os
 import sys
 
 
-def convert_file(input_path: str, output_path: str) -> int:
-    """CSV を1ファイル変換して出力件数を返す。"""
+def convert_file(
+    input_path: str, output_path: str, inputs: set[tuple[int, int]]
+) -> int:
+    """CSV を1ファイル変換する。
+
+    Returns:
+        出力したレコードの件数。
+
+    """
     count = 0
     with (
         open(input_path, encoding="utf-8") as inf,
-        open(output_path, "w", encoding="utf-8", newline="") as outf,
+        open(output_path, "a", encoding="utf-8", newline="") as outf,
     ):
+        # 別の入力 CSV へのリンクもあるため、全入力と照合してから切り詰める。
+        dest = os.fstat(outf.fileno())
+        # 一覧を作った後に入力が差し替わっても、今開いているファイルを保護する。
+        if (dest.st_dev, dest.st_ino) in inputs or os.path.samestat(
+            os.fstat(inf.fileno()), dest
+        ):
+            sys.exit(f"出力先が入力 CSV と同じファイルです: {output_path}")
+        outf.truncate(0)
         reader = csv.reader(inf)
         writer = csv.writer(outf)
         for row in reader:
@@ -45,11 +60,16 @@ def main() -> None:
         print(f"Error: No CSV files found in {input_dir}", file=sys.stderr)
         sys.exit(1)
 
+    inputs = set()
+    for name in csv_files:
+        source = os.stat(os.path.join(input_dir, name))
+        inputs.add((source.st_dev, source.st_ino))
+
     total = 0
     for csv_file in csv_files:
         basename = os.path.basename(csv_file)
         output_path = os.path.join(output_dir, basename)
-        count = convert_file(os.path.join(input_dir, csv_file), output_path)
+        count = convert_file(os.path.join(input_dir, csv_file), output_path, inputs)
         total += count
         print(f"  {basename}: {count} entries")
 

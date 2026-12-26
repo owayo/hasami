@@ -14,7 +14,11 @@ hasami = { path = "..", default-features = false, features = ["build", "download
 clap.workspace = true
 indicatif.workspace = true
 serde_json.workspace = true
+same-file.workspace = true
 pyo3 = { version = "0.30.1", features = ["extension-module"] }
+
+[target.'cfg(windows)'.dependencies]
+winapi-util.workspace = true
 
 [build-dependencies]
 pyo3-build-config = "0.30.1"

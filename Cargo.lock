@@ -430,7 +430,9 @@ dependencies = [
  "indicatif",
  "pyo3",
  "pyo3-build-config",
+ "same-file",
  "serde_json",
+ "winapi-util",
 ]
 
 [[package]]
