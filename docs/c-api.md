@@ -50,5 +50,9 @@ cc -std=c11 -Iinclude sample.c -Ltarget/release -lhasami -Wl,-rpath,"$PWD/target
 ```
 
 `HasamiToken` のフィールドは `surface`・`start`・`end`・`pos`・`conj_type`・`conj_form`・`base_form`・`reading`・
-`pronunciation`・`is_known`（文字列はすべて UTF-8 のヌル終端）。解析中に辞書の不正な参照を見つけたときは、
-空のリストを返して `hasami_last_error` にエラーを入れる。
+`pronunciation`・`is_known`。文字列はすべて UTF-8 のヌル終端。`start` と `end` はバイト位置で、
+入力は終端の NUL を除いて最大 `UINT32_MAX` バイトまで扱える。
+
+入力がこの上限を超えた場合や、辞書の参照が不正な場合、読みなどの値の途中に NUL が含まれる場合は、
+結果全体を破棄して空のリストを返す。空入力の正常終了とは `hasami_last_error(handle)` で区別できる。
+エラーがあればメッセージを返し、次の解析に成功すると `NULL` に戻る。

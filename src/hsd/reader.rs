@@ -462,12 +462,13 @@ impl Dictionary {
         let mut unk_templates = Vec::with_capacity(templates.len());
         for (b, &char_type) in buckets.iter().zip(&ALL_CHAR_TYPES) {
             let start = b.template_start as usize;
-            let end = start + b.template_count as usize;
-            if b.template_count == 0 || end > templates.len() {
-                return Err(DictError::corrupt(
-                    "unknown-word bucket is empty or out of range",
-                ));
-            }
+            // 32 ビット環境では、壊れた開始位置に件数を足すだけで usize があふれる。
+            let end = start
+                .checked_add(b.template_count as usize)
+                .filter(|&end| start < end && end <= templates.len())
+                .ok_or_else(|| {
+                    DictError::corrupt("unknown-word bucket is empty or out of range")
+                })?;
             // 文字種ごとに写す（NUMERIC のように 2 つの文字種が同じテンプレートを指すこともある）
             let first = unk_templates.len() as u32;
             unk_templates.extend(templates[start..end].iter().map(|t| UnkTemplateInfo {
