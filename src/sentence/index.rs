@@ -12,7 +12,7 @@
 
 use std::cmp::Ordering;
 
-use super::chars::{ender_rank, is_sentence_ender};
+use super::chars::{ender_rank, is_line_break, is_sentence_ender};
 
 /// 照合に使う語の文末記号の数の上限（組み込みの表の語は最多 9 個）。超える語は捨てる
 pub const MAX_WORD_ENDERS: usize = 16;
@@ -29,7 +29,7 @@ pub fn is_matchable(word: &str) -> bool {
     for c in word.chars() {
         chars += 1;
         enders += usize::from(is_sentence_ender(c));
-        if chars > MAX_WORD_CHARS || enders > MAX_WORD_ENDERS || c == '\n' || c == '\r' {
+        if chars > MAX_WORD_CHARS || enders > MAX_WORD_ENDERS || is_line_break(c) {
             return false;
         }
     }

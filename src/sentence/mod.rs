@@ -97,9 +97,9 @@ pub struct SplitOptions<'a> {
     pub line_breaks: LineBreaks,
     /// 組み込みの例外表に加える語
     ///
-    /// 文末記号を含まない語は分割に影響しないので無視する。照合の手間を抑えるため、文末記号を
-    /// 16 個より多く含む語と 256 文字より長い語も無視する（組み込みの表の語は文末記号が最多 9 個、
-    /// 最長 124 文字）。
+    /// 改行（LF、CR、U+2028、U+2029）を含む語と、文末記号を含まない語は無視する。
+    /// 照合の手間を抑えるため、文末記号を 16 個より多く含む語と 256 文字より長い語も無視する
+    /// （組み込みの表の語は文末記号が最多 9 個、最長 124 文字）。
     pub extra_exceptions: &'a [&'a str],
     /// 組み込みの例外表を使うか（既定 true）
     pub use_builtin_exceptions: bool,
@@ -894,7 +894,7 @@ fn classify(c: char) -> CharKind {
     match c {
         '!' | '?' => CharKind::AsciiEnder,
         '。' | '！' | '？' | '‼' | '⁇' | '⁈' | '⁉' | '．' | '｡' => CharKind::Ender,
-        '\n' | '\r' | '\u{2028}' | '\u{2029}' => CharKind::LineBreak,
+        c if chars::is_line_break(c) => CharKind::LineBreak,
         _ => match bracket(c) {
             Some((kind, true)) => CharKind::Open(kind),
             Some((kind, false)) => CharKind::Close(kind),
@@ -1469,6 +1469,32 @@ mod tests {
         // 文末記号を含まない語は数えない
         let splitter = Splitter::new(&options);
         assert!(format!("{splitter:?}").contains("extra_exceptions: 1"));
+    }
+
+    #[test]
+    fn test_extra_exceptions_cannot_cross_line_breaks() {
+        let plain = SplitOptions {
+            use_builtin_exceptions: false,
+            ..SplitOptions::default()
+        };
+        for separator in ['\n', '\r', '\u{2028}', '\u{2029}'] {
+            let text = format!("A!{separator}B");
+            let options = SplitOptions {
+                extra_exceptions: &[&text],
+                ..plain
+            };
+            assert_eq!(texts_with(&text, &plain), ["A!", "B"], "{text:?}");
+            assert_eq!(texts_with(&text, &options), ["A!", "B"], "{text:?}");
+            assert!(extract_candidates([text.as_str()]).is_empty(), "{text:?}");
+        }
+
+        // 半角の ! は規則 4 だけでも分割されないので、全角の ！ で例外の効果を確かめる。
+        let options = SplitOptions {
+            extra_exceptions: &["A!B"],
+            ..plain
+        };
+        assert_eq!(texts_with("A！B", &plain), ["A！", "B"]);
+        assert_eq!(texts_with("A！B", &options), ["A！B"]);
     }
 
     #[test]
