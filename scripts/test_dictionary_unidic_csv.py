@@ -47,6 +47,7 @@ class UniDicCsvTests(unittest.TestCase):
                             source,
                             target,
                         ],
+                        check=False,
                         capture_output=True,
                     )
                     self.assertNotEqual(result.returncode, 0)
