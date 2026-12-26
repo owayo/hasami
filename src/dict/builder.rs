@@ -1927,7 +1927,13 @@ impl DictBuilder {
             }
             let parts: Vec<&str> = line.split_whitespace().collect();
             if parts.len() < 3 {
-                continue;
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "{}:{line_no}: incomplete matrix row (expected right_id left_id cost)",
+                        path.display()
+                    ),
+                ));
             }
             let right_id: u32 = parse_field(path, line_no, "right_id", parts[0])?;
             let left_id: u32 = parse_field(path, line_no, "left_id", parts[1])?;
@@ -2302,6 +2308,26 @@ mod tests {
         std::fs::write(&path, "2 3\n2 0 1\n").unwrap();
         assert!(builder.load_matrix(&path).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn test_load_matrix_rejects_incomplete_rows() {
+        let path = std::env::temp_dir().join(format!("hasami-sparse-{}.def", std::process::id()));
+        let mut builder = DictBuilder::new();
+        let location = format!("{}:4:", path.display());
+        for row in ["0", "0 0"] {
+            std::fs::write(&path, format!("2 2\n  # comment\n\n{row}\n")).unwrap();
+            let err = builder.load_matrix(&path).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            assert!(err.to_string().starts_with(&location), "{err}");
+        }
+
+        std::fs::write(&path, "2 2\n  # comment\n\n0 0 123\n").unwrap();
+        builder.load_matrix(&path).unwrap();
+        let matrix = builder.matrix.as_ref().unwrap();
+        assert_eq!(matrix.cost(0, 0), Some(123));
+        assert_eq!(matrix.cost(1, 0), Some(0));
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
