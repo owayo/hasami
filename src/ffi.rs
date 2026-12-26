@@ -274,24 +274,20 @@ pub unsafe extern "C" fn hasami_free(handle: *mut HasamiAnalyzer) {
     }
 }
 
-/// 最後のエラーメッセージを取得
+/// 指定したハンドルの直前の解析エラーを返す。エラーがなければ NULL。
+/// handle が NULL のときだけ、同じスレッドの直前の生成・解析エラーを返す。
 ///
 /// # Safety
-/// handle は有効なポインタ
+/// handle は NULL または解放前の有効なハンドル。
+/// メッセージは次の解析またはハンドルの解放まで参照できる。
+/// NULL を渡した場合は同じスレッドでの次の生成・解析またはスレッド終了まで。
 #[cfg_attr(feature = "c-api", unsafe(no_mangle))]
 pub unsafe extern "C" fn hasami_last_error(handle: *const HasamiAnalyzer) -> *const c_char {
-    unsafe {
-        if !handle.is_null()
-            && let Some(err) = &(*handle).last_error
-        {
-            return err.as_ptr();
-        }
-        LAST_ERROR.with(|last_error| {
-            last_error
-                .borrow()
-                .as_ref()
-                .map_or(ptr::null(), |err| err.as_ptr())
-        })
+    let message_ptr = |error: &Option<CString>| error.as_ref().map_or(ptr::null(), |e| e.as_ptr());
+    if let Some(handle) = unsafe { handle.as_ref() } {
+        message_ptr(&handle.last_error)
+    } else {
+        LAST_ERROR.with_borrow(message_ptr)
     }
 }
 
@@ -357,6 +353,35 @@ mod tests {
         unsafe {
             hasami_free_tokens(tokens);
             hasami_free(handle);
+        }
+    }
+
+    #[test]
+    fn test_last_error_is_specific_to_each_handle() {
+        let a = make_handle();
+        let b = make_handle();
+
+        unsafe {
+            let empty = hasami_tokenize(a, c"\xff".as_ptr());
+            assert_eq!(empty.len, 0);
+            hasami_free_tokens(empty);
+
+            let error = hasami_last_error(a);
+            assert!(!error.is_null());
+            assert!(CStr::from_ptr(error).to_str().unwrap().contains("UTF-8"));
+            assert!(!hasami_last_error(ptr::null()).is_null());
+            assert!(hasami_last_error(b).is_null());
+
+            // B の成功はスレッドのエラーを消すが、A のエラーは残る。
+            let tokens = hasami_tokenize(b, c"猫".as_ptr());
+            assert_eq!(tokens.len, 1);
+            hasami_free_tokens(tokens);
+            assert!(hasami_last_error(b).is_null());
+            assert!(hasami_last_error(ptr::null()).is_null());
+            assert_eq!(hasami_last_error(a), error);
+
+            hasami_free(a);
+            hasami_free(b);
         }
     }
 
