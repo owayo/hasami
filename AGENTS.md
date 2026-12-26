@@ -5,7 +5,8 @@ Rust製の日本語形態素解析エンジン。外部エンジン（MeCab等�
 
 ## 技術スタック
 - **言語**: Rust (2024 edition, MSRV 1.98。let chains を使う)
-- **ツールの版**: `mise.toml` で固定（Rust 1.98.1（minimal + clippy・rustfmt・rust-src）・Python 3.13・Ruby 4.0.10・uv・maturin）。
+- **ツールの版**: `mise.toml` で固定（Rust 1.100.1（minimal + clippy・rustfmt・rust-src）・Python 3.13・Ruby 4.0.10・uv・maturin）。
+  開発用の Rust を更新しても、利用側の最低対応版は各クレートの `rust-version` で管理する。
   `eval/` の uv も mise の Python を使う（`UV_PYTHON_PREFERENCE=only-system`）。
   版ファイル（.python-version など）や cargo install / pip install で入れない。CI は `.github/actions/setup-mise`
   （jdx/mise-action の v5 をコミット SHA で固定し、`minimum_release_age: 14d` と `cache: false` を渡す。mise 自身の版は書かず、
@@ -141,7 +142,7 @@ hasami/
 - `download`: リリースの配布辞書の取得（`hasami::download`）。`analyzer` を含む。依存は ureq（rustls・platform-verifier）・
   sha2・tempfile・serde・serde_json・ruzstd（C のライブラリを使わない zstd の展開）。noslop などの利用側が
   自分で HTTP・検証・置き方を書かずに済むように公開している
-- `build`: 辞書の構築・修復・書き出し（`DictBuilder`・`write_lexicon_csv`・`hsd::writer`）。`analyzer` を含む。依存は csv・encoding_rs・glob
+- `build`: 辞書の構築・修復・書き出し（`DictBuilder`・`write_lexicon_csv`・`hsd::writer`）。`analyzer` を含む。依存は csv・encoding_rs
 - `cli`: `hasami` コマンド（`[[bin]]` の required-features）。`build` と `download` を含む。既定（`default = ["cli"]`）
 - `sentence` はほかのモジュールに依存しない（`pos`・`analyzer` が `sentence` を使う片方向）。`sentence` の doc から
   解析側の項目へ rustdoc のリンク（`` [`crate::pos`] `` など）を張ると、feature なしの `cargo doc` で壊れる
@@ -202,6 +203,7 @@ hasami/
 - `DictBuilder` - MeCab形式CSVから辞書構築。`write_hsd(path, &opts, progress)` でファイル、`build()` でメモリ上の辞書
 - `DictBuilder::load_hsd(path)` - 既存辞書からインポート（マージ・repair 用。支配エントリを除いた辞書は拒否）
 - `hasami::dict::write_lexicon_csv(&dict, w)` - MeCab 形式 CSV（13 列、活用型・活用形付き）に書き出す
+- C の宣言は `include/hasami.h` に置く。構造体の配置・5 関数の宣言を `src/ffi.rs` とそろえる。
 - `hasami_last_error(handle)` - C FFI の直前エラー取得（`handle == NULL` でも直近のロード失敗を参照可能）
 
 ## 辞書形式

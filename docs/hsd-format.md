@@ -1283,3 +1283,68 @@ v6はv1〜v5を明確なエラーで拒否し、上流からの再構築を案�
 独立した設計・実装・採否レビューと、実測5013から最終v6のホットパス一致確認は
 [review.md](measurements/hsd-symmetric-20261105/review.md)に残した。
 指定のai-second-opinion advancedレビューとは区別する。
+
+## 19. 単語コストを8ビットの索引で表せるか（2026-12-12）
+
+通常エントリごとの符号付き16ビットの単語コストを、辞書ごとに1枚の対応表と8ビットの索引で可逆に表す案を調べた。
+対象は `ea1dd15` で読める v26.12.102 の [配布目録](https://github.com/owayo/hasami/releases/download/v26.12.102/dictionaries.json)。
+3辞書とも圧縮前後のサイズと SHA-256 を目録に照合した。通常エントリは全件4バイト形式。未知語は集計対象外とした。
+
+| 辞書 | 完成ファイル（B） | 通常エントリ | 異なるコスト | 頻度上位256値に収まる件数 | 割合 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ipadic | 15,714,338 | 390,861 | 9,116 | 300,826 | 76.96% |
+| ipadic-neologd | 196,608,226 | 4,599,463 | 33,532 | 3,417,288 | 74.30% |
+| ipadic-neologd-sudachi | 210,826,018 | 4,999,508 | 44,509 | 3,585,141 | 71.71% |
+
+最も種類の少ない ipadic でも256種類を超えるため、この案は元のコストを復元できない。HSD v6を維持した。
+独立した Codex レビューでも素性オフセットの件数と突き合わせ、全辞書で同じ集計値を得た。
+例外値を退避する方式やブロックごとに別の表を持つ方式を検討する場合は、表と索引の容量、アクセス回数を含めて測る必要がある。
+今回は新形式の実装・再構築を行っておらず、新形式での解析速度・RSS・圧縮サイズは未計測。
+
+次の集計は v26.12.102 の配布辞書を置いたディレクトリで実行できる。
+
+```python
+import collections
+import pathlib
+import struct
+
+for path in sorted(pathlib.Path(".").glob("*.hsd")):
+    data = path.read_bytes()
+    magic, version, flags, count = struct.unpack_from("<8sIII", data)
+    assert magic == b"HSMDICT\x00" and version == 6 and flags & 2
+    sections = struct.iter_unpack("<IIQQ", data[64:64 + count * 24])
+    offset, length = next((o, n) for section, _, o, n in sections if section == 6)
+    entries = struct.iter_unpack("<Hh", memoryview(data)[offset:offset + length])
+    costs = collections.Counter(cost for _, cost in entries)
+    print(path.name, costs.total(), len(costs), sum(n for _, n in costs.most_common(256)))
+```
+
+## 20. 素性位置を24ビットのバイトオフセットで表せるか（2026-12-26）
+
+**HSD v6 の32ビットを維持する。** [v26.12.104 の配布辞書](https://github.com/owayo/hasami/releases/tag/v26.12.104)
+で、通常エントリから素性を引く `FEATURE_OFFSETS`（セクション7）の全要素を調べた。
+比較元は `975bbe208a14fd76ff1ec1ae0ed4e7ea97d11647`。素性の並びを変えず、
+`FEATURES`（セクション8）の先頭からの位置を3バイトに収めると、表現できる最大値は16,777,215になる。
+
+| 辞書 | .hsd（B） | .hsd.zst（B） | 位置の個数 | 最大位置（B） | 必要ビット数 | 24ビットに収まらない件数 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ipadic | 15,714,338 | 5,807,059 | 390,861 | 4,966,119 | 23 | 0 |
+| ipadic-neologd | 196,622,946 | 66,647,707 | 4,599,385 | 74,001,075 | 27 | 2,872,246 |
+| ipadic-neologd-sudachi | 210,842,466 | 71,587,345 | 4,999,420 | 80,151,357 | 27 | 3,189,482 |
+
+同じ素性を複数のエントリが参照する場合も、位置の格納数だけ数えた。単独の IPAdic なら、
+セクション7の本体は1,563,444 Bから1,172,583 Bになる計算だが、ほかの2辞書では復元できない。
+Codex の独立集計でも3辞書の件数と最大値が一致した。今回の結論は直接位置を一律3バイトにする案に限る。
+区間ごとの基準位置を持つ案は、補助表を含む削減量と参照回数を比較できる段階で再検討する。
+新形式の読み書きや辞書の再構築は行っておらず、圧縮後の削減量、速度、RSS の変化は未測定。
+
+[全セクションのバイト数と辞書の SHA-256](measurements/hsd-offsets-20261226/offsets.json) と
+[集計スクリプト](measurements/hsd-offsets-20261226/offsets.py) を保存した。
+macOS arm64 と Python 3.13 で、リリース目録の圧縮前後の SHA-256 を照合した。
+同じ3辞書を次の順で指定して再集計し、出力の一致を確認した。
+
+```bash
+hasami dict download --tag v26.12.104 --all --dir dict
+mise exec -- python docs/measurements/hsd-offsets-20261226/offsets.py \
+  dict/ipadic.hsd dict/ipadic-neologd.hsd dict/ipadic-neologd-sudachi.hsd
+```

@@ -162,6 +162,12 @@ pub unsafe extern "C" fn hasami_tokenize(
             }
         };
 
+        // C のバイト位置・件数は u32。各トークンは入力の重ならない非空区間を占める。
+        if input.len() > u32::MAX as usize {
+            set_last_error(handle, "入力が C API のバイト位置の上限を超えています");
+            return empty;
+        }
+
         // 壊れた辞書で panic しないよう、エラーを返す経路で解析する
         let tokens = match analyzer.try_tokenize(input) {
             Ok(tokens) => tokens,
@@ -177,44 +183,43 @@ pub unsafe extern "C" fn hasami_tokenize(
             return empty;
         }
 
-        let mut ffi_tokens: Vec<HasamiToken> = tokens
-            .into_iter()
-            .map(|t| HasamiToken {
-                surface: CString::new(t.surface.as_ref())
-                    .unwrap_or_default()
-                    .into_raw(),
+        // C で表せない文字列があれば、作成済みの文字列もまとめて解放する。
+        let mut has_nul = false;
+        let mut c_string = |s: &str| match CString::new(s) {
+            Ok(value) => value.into_raw(),
+            Err(_) => {
+                has_nul = true;
+                ptr::null_mut()
+            }
+        };
+        let mut ffi_tokens = Vec::with_capacity(len);
+        for t in tokens {
+            ffi_tokens.push(HasamiToken {
+                surface: c_string(&t.surface),
                 start: t.start as u32,
                 end: t.end as u32,
-                pos: CString::new(t.pos.as_ref()).unwrap_or_default().into_raw(),
-                conj_type: CString::new(t.conj_type.as_ref())
-                    .unwrap_or_default()
-                    .into_raw(),
-                conj_form: CString::new(t.conj_form.as_ref())
-                    .unwrap_or_default()
-                    .into_raw(),
-                base_form: CString::new(t.base_form.as_ref())
-                    .unwrap_or_default()
-                    .into_raw(),
-                reading: CString::new(t.reading.as_ref())
-                    .unwrap_or_default()
-                    .into_raw(),
-                pronunciation: CString::new(t.pronunciation.as_ref())
-                    .unwrap_or_default()
-                    .into_raw(),
-                is_known: if t.is_known { 1 } else { 0 },
-            })
-            .collect();
-
-        let ptr = ffi_tokens.as_mut_ptr();
-        let capacity = ffi_tokens.capacity() as u32;
-        std::mem::forget(ffi_tokens);
-
-        clear_last_error(handle);
-        HasamiTokenList {
-            tokens: ptr,
-            len: len as u32,
-            capacity,
+                pos: c_string(&t.pos),
+                conj_type: c_string(&t.conj_type),
+                conj_form: c_string(&t.conj_form),
+                base_form: c_string(&t.base_form),
+                reading: c_string(&t.reading),
+                pronunciation: c_string(&t.pronunciation),
+                is_known: u8::from(t.is_known),
+            });
         }
+        let list = HasamiTokenList {
+            tokens: ffi_tokens.as_mut_ptr(),
+            len: len as u32,
+            capacity: ffi_tokens.capacity() as u32,
+        };
+        std::mem::forget(ffi_tokens);
+        if has_nul {
+            hasami_free_tokens(list);
+            set_last_error(handle, "解析結果の文字列に NUL が含まれています");
+            return empty;
+        }
+        clear_last_error(handle);
+        list
     }
 }
 
@@ -402,13 +407,13 @@ mod tests {
 
     #[test]
     fn test_free_null_handle() {
-        // Should not crash
+        // NULL の解放は何もしない。
         unsafe { hasami_free(ptr::null_mut()) };
     }
 
     #[test]
     fn test_free_tokens_null() {
-        // Should not crash
+        // NULL の解放は何もしない。
         unsafe {
             hasami_free_tokens(HasamiTokenList {
                 tokens: ptr::null_mut(),
@@ -422,8 +427,50 @@ mod tests {
     fn test_last_error_null_handle() {
         clear_thread_error();
         let error_ptr = unsafe { hasami_last_error(ptr::null()) };
-        // No error set yet, should be null
+        // エラーがなければ NULL を返す。
         assert!(error_ptr.is_null());
+    }
+
+    #[test]
+    fn embedded_nul_in_a_later_token_is_an_error() {
+        let mut builder = DictBuilder::new();
+        for (word, reading) in [("猫", "ネコ"), ("犬", "イ\0ヌ")] {
+            builder.add_entry(DictEntry {
+                surface: word.into(),
+                pos: "名詞,一般,*,*".into(),
+                base_form: word.into(),
+                reading: reading.into(),
+                pronunciation: reading.into(),
+                cost: -1000,
+                ..Default::default()
+            });
+        }
+        let mut handle = HasamiAnalyzer {
+            inner: Analyzer::from_dict(builder.build().unwrap()),
+            last_error: None,
+        };
+        let text = c"猫 犬";
+        let result = unsafe { hasami_tokenize(&mut handle, text.as_ptr()) };
+        let empty = result.tokens.is_null() && result.len == 0 && result.capacity == 0;
+        unsafe { hasami_free_tokens(result) };
+        assert!(empty);
+        assert!(
+            handle
+                .last_error
+                .as_ref()
+                .unwrap()
+                .to_bytes()
+                .windows(3)
+                .any(|s| s == b"NUL")
+        );
+        assert!(!unsafe { hasami_last_error(ptr::null_mut()) }.is_null());
+
+        // 同じハンドルで次の解析に成功すればエラーは消える。
+        let valid = unsafe { hasami_tokenize(&mut handle, c"猫".as_ptr()) };
+        assert_eq!(valid.len, 1);
+        unsafe { hasami_free_tokens(valid) };
+        assert!(handle.last_error.is_none());
+        assert!(unsafe { hasami_last_error(ptr::null_mut()) }.is_null());
     }
 
     #[test]
@@ -454,12 +501,12 @@ mod tests {
     fn test_error_cleared_on_success() {
         let handle = make_handle();
 
-        // First: trigger error with invalid UTF-8
+        // 不正な UTF-8 でエラーを起こす。
         let invalid = CString::new(vec![0xFF]).unwrap();
         let _ = unsafe { hasami_tokenize(handle, invalid.as_ptr()) };
         assert!(!unsafe { hasami_last_error(handle) }.is_null());
 
-        // Then: successful tokenize should clear error
+        // 次の解析が成功するとエラーが消える。
         let text = CString::new("猫").unwrap();
         let result = unsafe { hasami_tokenize(handle, text.as_ptr()) };
         assert!(unsafe { hasami_last_error(handle) }.is_null());

@@ -1,21 +1,8 @@
 #!/usr/bin/env python3
-"""Convert UniDic CSV files to IPAdic-compatible field order for hasami.
+"""UniDic の CSV を IPAdic 互換の13列に並べ替える。
 
-UniDic CSV field layout (14+ fields):
-  0: surface, 1: left_id, 2: right_id, 3: cost,
-  4-7: pos1-pos4, 8: cType, 9: cForm,
-  10: lForm (語彙素読み), 11: lemma (語彙素),
-  12: orth (書字形出現形), 13: pron (発音形出現形), ...
-
-IPAdic CSV field layout (13 fields):
-  0: surface, 1: left_id, 2: right_id, 3: cost,
-  4-7: pos1-pos4, 8: cType, 9: cForm,
-  10: base_form, 11: reading, 12: pronunciation
-
-Mapping:
-  base_form    <- lemma (field 11)
-  reading      <- lForm (field 10)
-  pronunciation <- pron  (field 13)
+先頭10列（表層形・左右文脈ID・コスト・品詞4列・活用型・活用形）は共通。
+原形・読み・発音には、それぞれ UniDic の語彙素・語彙素読み・発音形出現形を使う。
 """
 
 import csv
@@ -24,18 +11,28 @@ import os
 import sys
 
 
-def convert_file(input_path: str, output_path: str) -> int:
-    """Convert a single UniDic CSV file to IPAdic-compatible format.
+def convert_file(
+    input_path: str, output_path: str, inputs: set[tuple[int, int]]
+) -> int:
+    """CSV を1ファイル変換する。
 
     Returns:
-        Number of entries converted.
+        出力したレコードの件数。
 
     """
     count = 0
     with (
         open(input_path, encoding="utf-8") as inf,
-        open(output_path, "w", encoding="utf-8", newline="") as outf,
+        open(output_path, "a", encoding="utf-8", newline="") as outf,
     ):
+        # 別の入力 CSV へのリンクもあるため、全入力と照合してから切り詰める。
+        dest = os.fstat(outf.fileno())
+        # 一覧を作った後に入力が差し替わっても、今開いているファイルを保護する。
+        if (dest.st_dev, dest.st_ino) in inputs or os.path.samestat(
+            os.fstat(inf.fileno()), dest
+        ):
+            sys.exit(f"出力先が入力 CSV と同じファイルです: {output_path}")
+        outf.truncate(0)
         reader = csv.reader(inf)
         writer = csv.writer(outf)
         for row in reader:
@@ -43,28 +40,13 @@ def convert_file(input_path: str, output_path: str) -> int:
                 writer.writerow(row)
                 count += 1
                 continue
-            out_row = [
-                row[0],  # surface
-                row[1],  # left_id
-                row[2],  # right_id
-                row[3],  # cost
-                row[4],  # pos1
-                row[5],  # pos2
-                row[6],  # pos3
-                row[7],  # pos4
-                row[8],  # cType
-                row[9],  # cForm
-                row[11],  # base_form  <- lemma
-                row[10],  # reading    <- lForm
-                row[13],  # pronunciation <- pron
-            ]
-            writer.writerow(out_row)
+            writer.writerow([*row[:10], row[11], row[10], row[13]])
             count += 1
     return count
 
 
 def main() -> None:
-    """Convert all UniDic CSV files in a directory to IPAdic-compatible format."""
+    """指定ディレクトリ直下の CSV を順に変換する。"""
     if len(sys.argv) != 3:
         print(f"Usage: {sys.argv[0]} <input-dir> <output-dir>", file=sys.stderr)
         sys.exit(1)
@@ -73,16 +55,21 @@ def main() -> None:
     output_dir = sys.argv[2]
     os.makedirs(output_dir, exist_ok=True)
 
-    csv_files = sorted(glob.glob(os.path.join(input_dir, "*.csv")))
+    csv_files = sorted(glob.glob("*.csv", root_dir=input_dir))
     if not csv_files:
         print(f"Error: No CSV files found in {input_dir}", file=sys.stderr)
         sys.exit(1)
+
+    inputs = set()
+    for name in csv_files:
+        source = os.stat(os.path.join(input_dir, name))
+        inputs.add((source.st_dev, source.st_ino))
 
     total = 0
     for csv_file in csv_files:
         basename = os.path.basename(csv_file)
         output_path = os.path.join(output_dir, basename)
-        count = convert_file(csv_file, output_path)
+        count = convert_file(os.path.join(input_dir, csv_file), output_path, inputs)
         total += count
         print(f"  {basename}: {count} entries")
 

@@ -1856,11 +1856,13 @@ impl DictBuilder {
 
     /// CSV ディレクトリ内の全CSVファイルを読み込み
     pub fn add_csv_dir<P: AsRef<Path>>(&mut self, dir: P) -> io::Result<()> {
-        let pattern = format!("{}/*.csv", dir.as_ref().display());
-        let mut paths: Vec<_> = glob::glob(&pattern)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?
-            .filter_map(|r| r.ok())
-            .collect();
+        let mut paths = Vec::new();
+        for entry in std::fs::read_dir(dir.as_ref())? {
+            let entry = entry?;
+            if entry.file_name().as_encoded_bytes().ends_with(b".csv") {
+                paths.push(entry.path());
+            }
+        }
         // 同じ表層形のエントリはコストが同じなら先勝ちになるため、
         // 辞書が読み込み順に依存しないようパスを固定順にする
         paths.sort();

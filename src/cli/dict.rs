@@ -715,11 +715,54 @@ fn cmd_dict_install(args: DictInstallArgs) -> io::Result<()> {
     Ok(())
 }
 
+/// 照合したファイルをそのまま書き込みに使い、パスを開き直さない。
+pub(crate) fn open_checked_output(
+    output: &Path,
+    is_input: impl FnOnce(&same_file::Handle) -> io::Result<bool>,
+) -> io::Result<std::fs::File> {
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(output)?;
+    // デバイスやパイプはそのまま書く。Windows の NUL では metadata を取得できない。
+    #[cfg(windows)]
+    let regular_file = winapi_util::file::typ(&file)?.is_disk();
+    #[cfg(not(windows))]
+    let regular_file = file.metadata()?.is_file();
+    if !regular_file {
+        return Ok(file);
+    }
+    let destination = same_file::Handle::from_file(file.try_clone()?)?;
+    if is_input(&destination)? {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "出力先が入力辞書と同じファイルです",
+        ));
+    }
+    file.set_len(0)?;
+    Ok(file)
+}
+
 fn cmd_dict_manifest(args: DictManifestArgs) -> io::Result<()> {
     let catalog = Catalog::from_dir(&args.dir).map_err(download_error)?;
     let json = catalog.to_json();
     match &args.output {
-        Some(path) => std::fs::write(path, &json)?,
+        Some(path) => {
+            let mut output = open_checked_output(path, |destination| {
+                for dict in &catalog.dictionaries {
+                    let files =
+                        std::iter::once(&dict.file).chain(dict.compressed.iter().map(|c| &c.file));
+                    for file in files {
+                        if destination == &same_file::Handle::from_path(args.dir.join(file))? {
+                            return Ok(true);
+                        }
+                    }
+                }
+                Ok(false)
+            })?;
+            output.write_all(json.as_bytes())?;
+        }
         None => io::stdout().lock().write_all(json.as_bytes())?,
     }
     eprintln!(

@@ -884,6 +884,32 @@ fn rejects_other_versions_and_files() {
 }
 
 #[test]
+fn unknown_templates_must_form_a_nonempty_in_bounds_range() {
+    let bytes = sample_bytes();
+    let bucket = section_range(&bytes, SectionId::UnkBuckets).start;
+    let count = section_range(&bytes, SectionId::UnkTemplates).len()
+        / std::mem::size_of::<super::records::UnkTemplate>();
+    let last = u32::try_from(count - 1).unwrap();
+    for (name, load) in loaders() {
+        // 末尾ちょうどまでの参照は有効。別の文字種と範囲を共有してもよい。
+        for (start, len) in [(last, 1u16), (0, 0), (last, 2), (u32::MAX, 1)] {
+            let mut data = bytes.clone();
+            data[bucket..bucket + 4].copy_from_slice(&start.to_le_bytes());
+            data[bucket + 4..bucket + 6].copy_from_slice(&len.to_le_bytes());
+            let result = load(&data);
+            if start == last && len == 1 {
+                result.unwrap();
+            } else {
+                assert!(
+                    matches!(result, Err(DictError::Corrupt(_))),
+                    "{name}: {start}+{len}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn detects_broken_references() {
     for symmetric in [true, false] {
         let bytes = sample_bytes_with_mode(symmetric);
