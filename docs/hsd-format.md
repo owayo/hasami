@@ -1318,3 +1318,33 @@ for path in sorted(pathlib.Path(".").glob("*.hsd")):
     costs = collections.Counter(cost for _, cost in entries)
     print(path.name, costs.total(), len(costs), sum(n for _, n in costs.most_common(256)))
 ```
+
+## 20. 素性位置を24ビットのバイトオフセットで表せるか（2026-12-26）
+
+**HSD v6 の32ビットを維持する。** [v26.12.104 の配布辞書](https://github.com/owayo/hasami/releases/tag/v26.12.104)
+で、通常エントリから素性を引く `FEATURE_OFFSETS`（セクション7）の全要素を調べた。
+比較元は `975bbe208a14fd76ff1ec1ae0ed4e7ea97d11647`。素性の並びを変えず、
+`FEATURES`（セクション8）の先頭からの位置を3バイトに収めると、表現できる最大値は16,777,215になる。
+
+| 辞書 | .hsd（B） | .hsd.zst（B） | 位置の個数 | 最大位置（B） | 必要ビット数 | 24ビットに収まらない件数 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ipadic | 15,714,338 | 5,807,059 | 390,861 | 4,966,119 | 23 | 0 |
+| ipadic-neologd | 196,622,946 | 66,647,707 | 4,599,385 | 74,001,075 | 27 | 2,872,246 |
+| ipadic-neologd-sudachi | 210,842,466 | 71,587,345 | 4,999,420 | 80,151,357 | 27 | 3,189,482 |
+
+同じ素性を複数のエントリが参照する場合も、位置の格納数だけ数えた。単独の IPAdic なら、
+セクション7の本体は1,563,444 Bから1,172,583 Bになる計算だが、ほかの2辞書では復元できない。
+Codex の独立集計でも3辞書の件数と最大値が一致した。今回の結論は直接位置を一律3バイトにする案に限る。
+区間ごとの基準位置を持つ案は、補助表を含む削減量と参照回数を比較できる段階で再検討する。
+新形式の読み書きや辞書の再構築は行っておらず、圧縮後の削減量、速度、RSS の変化は未測定。
+
+[全セクションのバイト数と辞書の SHA-256](measurements/hsd-offsets-20261226/offsets.json) と
+[集計スクリプト](measurements/hsd-offsets-20261226/offsets.py) を保存した。
+macOS arm64 と Python 3.13 で、リリース目録の圧縮前後の SHA-256 を照合した。
+同じ3辞書を次の順で指定して再集計し、出力の一致を確認した。
+
+```bash
+hasami dict download --tag v26.12.104 --all --dir dict
+mise exec -- python docs/measurements/hsd-offsets-20261226/offsets.py \
+  dict/ipadic.hsd dict/ipadic-neologd.hsd dict/ipadic-neologd-sudachi.hsd
+```
