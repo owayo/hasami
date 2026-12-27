@@ -1,7 +1,8 @@
 //! 辞書の構築と CSV の追加マージ。
 
 use super::write::{
-    WriteArgs, add_csv, append_repairs, ensure_hsd_extension, file_name, write_dict,
+    WriteArgs, add_csv, append_repairs, ensure_hsd_extension, file_name, update_output_path,
+    write_dict,
 };
 use hasami::dict::DictBuilder;
 use hasami::hsd::{Meta, PosScheme};
@@ -107,7 +108,7 @@ impl MergeArgs {
         eprintln!("Added {} new entries", new_count);
         builder.check_context_ids()?;
 
-        let output_path = ensure_hsd_extension(output.unwrap_or(dict_path));
+        let output_path = update_output_path(dict_path, output);
         let mut meta = builder.write_options().meta;
         append_repairs(&mut meta, &[format!("merge:{}", file_name(input))])?;
         write_dict(&builder, &output_path, meta, write, "Merged", start)
