@@ -1455,6 +1455,34 @@ fn test_repair_pronunciation_keeps_morpheme_boundary() {
 }
 
 #[test]
+fn test_repair_pronunciation_keeps_ambiguous_compounds() {
+    let mut builder = DictBuilder::new();
+    // 「コ + ウリ」と「コウ + リ」の発音が異なるので、小売は直さない。
+    for (surface, reading, pronunciation) in [
+        ("小売", "コウリ", "コウリ"),
+        ("商材", "ショウザイ", "ショウザイ"),
+        ("小", "コ", "コ"),
+        ("小", "コウ", "コー"),
+        ("売", "ウリ", "ウリ"),
+        ("売", "リ", "リ"),
+        ("商", "ショウ", "ショー"),
+        ("材", "ザイ", "ザイ"),
+    ] {
+        builder.add_entry(entry(
+            surface,
+            "名詞,一般,*,*",
+            surface,
+            reading,
+            pronunciation,
+        ));
+    }
+
+    assert_eq!(builder.repair_pronunciation(), 1);
+    assert_eq!(&*builder.entries()[0].pronunciation, "コウリ");
+    assert_eq!(&*builder.entries()[1].pronunciation, "ショーザイ");
+}
+
+#[test]
 fn test_repair_pronunciation_ignores_hiragana_parts() {
     let mut builder = DictBuilder::new();
     // 助詞を含む「の上(ノーエ)」を部品に使うと「雲の上」が「クモノーエ」になる。
