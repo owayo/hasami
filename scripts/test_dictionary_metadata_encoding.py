@@ -12,6 +12,10 @@ from pathlib import Path
 PREPARE = Path(__file__).resolve().with_name("prepare_ipadic.py")
 
 
+def directory_bytes(directory: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in directory.iterdir()}
+
+
 class DictionaryMetadataEncodingTests(unittest.TestCase):
     """EUC-JP の入力から UTF-8 の CSV と説明を生成する処理を検査する。"""
 
@@ -34,6 +38,49 @@ class DictionaryMetadataEncodingTests(unittest.TestCase):
             "％,0,0,1,名詞,接尾,助数詞,*,*,*,％,パーセント,パーセント\n"
             "〜,0,0,1,記号,一般,*,*,*,*,〜,カラ,カラ\n".encode("euc_jp")
         )
+
+    def assert_source_rejected(self, out: Path):
+        original = directory_bytes(self.source)
+        result = subprocess.run(
+            [sys.executable, PREPARE, self.source, out],
+            capture_output=True,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(directory_bytes(self.source), original)
+        self.assertIn(b"input and output directories must be different", result.stderr)
+
+    def test_cli_rejects_source_as_output(self):
+        """出力先が入力元なら、CSV と定義ファイルを削除する前に止まる。"""
+        self.assert_source_rejected(self.source)
+
+    def test_cli_rejects_alias_of_source_as_output(self):
+        """別のパスで同じディレクトリを指定しても入力を保つ。"""
+        if os.name == "nt":
+            # Windows ではシンボリックリンクの作成権限を必要としない形で指定する。
+            alias = self.source / ".." / self.source.name
+        else:
+            alias = self.root / "alias"
+            alias.symlink_to(self.source, target_is_directory=True)
+        self.assert_source_rejected(alias)
+
+    def test_cli_reuses_separate_output_directory(self):
+        """別の出力先を再利用すると古い CSV と定義ファイルが消え、同じ結果になる。"""
+        original = directory_bytes(self.source)
+        out = self.root / "output"
+        command = [sys.executable, PREPARE, self.source, out]
+        first = subprocess.run(command, capture_output=True, check=False)
+        self.check_description(first)
+        self.assertEqual(directory_bytes(self.source), original)
+        generated = directory_bytes(out)
+        self.assertEqual(set(generated), set(original) | {"units.csv", "variants.csv"})
+
+        (out / "old.csv").touch()
+        (out / "old.def").touch()
+        second = subprocess.run(command, capture_output=True, check=False)
+        self.check_description(second)
+        self.assertEqual(directory_bytes(self.source), original)
+        self.assertEqual(directory_bytes(out), generated)
 
     def test_cli_preserves_quoted_csv_fields(self):
         """品詞や表層形にカンマがあっても、別表記と単位の原形を正しい列に書く。"""

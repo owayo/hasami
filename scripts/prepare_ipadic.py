@@ -324,6 +324,9 @@ def main() -> None:
     src = Path(sys.argv[1]).resolve()
     out = Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
+    if out.samefile(src):
+        sys.exit("IPAdic: input and output directories must be different")
+
     for old in out.iterdir():
         if old.is_symlink() or old.suffix in {".csv", ".def"}:
             old.unlink()
