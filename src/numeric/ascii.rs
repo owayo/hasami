@@ -756,7 +756,7 @@ pub(super) fn unit_boundary(input: &str, offset: usize, t: &Token) -> bool {
     input.get(end..).is_some_and(unit_boundary_after)
 }
 
-fn unit_boundary_after(rest: &str) -> bool {
+pub(crate) fn unit_boundary_after(rest: &str) -> bool {
     rest.chars().next().is_none_or(|c| {
         !c.is_ascii_alphanumeric() && !matches!(c, '_' | '^' | '/' | '*' | '+' | '-' | '=' | '²' | '³' | 'Ａ'..='Ｚ' | 'ａ'..='ｚ' | '０'..='９')
     })
