@@ -442,6 +442,14 @@ fn empty_and_missing_conjugation_become_asterisk() {
     assert_eq!(&*hits[0].1[0].conj_form, "*");
 }
 
+fn token_readings(analyzer: &mut Analyzer, text: &str) -> Vec<String> {
+    analyzer
+        .tokenize(text)
+        .iter()
+        .map(|t| format!("{}/{}/{}/{}", t.surface, t.pos, t.reading, t.pronunciation))
+        .collect()
+}
+
 #[test]
 fn prune_dominated_keeps_the_best_path() {
     let mut builder = DictBuilder::new();
@@ -450,19 +458,27 @@ fn prune_dominated_keeps_the_best_path() {
     matrix.costs[2 * 3 + 1] = -500;
     builder.set_matrix(matrix);
     let none = ("*", "*");
+    let kin = entry(
+        "金",
+        1,
+        1,
+        3000,
+        "名詞,一般,*,*",
+        none,
+        "金",
+        "キン",
+        "キン",
+    );
     for e in [
-        entry(
-            "金",
-            1,
-            1,
-            3000,
-            "名詞,一般,*,*",
-            none,
-            "金",
-            "キン",
-            "キン",
-        ),
-        // 同じ文脈 ID でコストが高い → 除かれる
+        // 活用なしの空文字列は「*」と同じ。コストが高いので先に登録しても除かれる
+        DictEntry {
+            cost: 4000,
+            conj_type: "".into(),
+            conj_form: "".into(),
+            ..kin.clone()
+        },
+        kin.clone(),
+        // 読みが違えばコストが高くても残る
         entry(
             "金",
             1,
@@ -474,7 +490,7 @@ fn prune_dominated_keeps_the_best_path() {
             "カネ",
             "カネ",
         ),
-        // 同じ文脈 ID で同じコスト → 先にある方が残る
+        // 同コストの別読みも残る
         entry(
             "金",
             1,
@@ -486,6 +502,8 @@ fn prune_dominated_keeps_the_best_path() {
             "コン",
             "コン",
         ),
+        // 完全に重複する後続の「キン」は除かれる
+        kin,
         // 文脈 ID が違う → 残る
         entry(
             "金",
@@ -529,27 +547,93 @@ fn prune_dominated_keeps_the_best_path() {
     let pruned = builder.build_with(&opts).unwrap();
     assert!(pruned.is_pruned());
     assert_eq!(pruned.entry_count(), plain.entry_count() - 2);
-    let kin: Vec<String> = pruned.lookup("金").unwrap()[0]
-        .1
-        .iter()
-        .map(|e| e.reading.to_string())
-        .collect();
-    assert_eq!(kin, ["キン", "キム"]);
+    let hits = pruned.lookup("金").unwrap();
+    let kin: Vec<_> = hits[0].1.iter().map(|e| (&*e.reading, e.cost)).collect();
+    assert_eq!(
+        kin,
+        [
+            ("キン", 3000),
+            ("カネ", 3500),
+            ("コン", 3000),
+            ("キム", 3100),
+        ]
+    );
 
     let mut a = Analyzer::from_dict(plain);
     let mut b = Analyzer::from_dict(pruned);
     for text in ["金", "金曜日", "金金", "曜日金", "金曜日の金"] {
-        let ta: Vec<String> = a
-            .tokenize(text)
-            .iter()
-            .map(|t| format!("{}/{}/{}", t.surface, t.pos, t.reading))
-            .collect();
-        let tb: Vec<String> = b
-            .tokenize(text)
-            .iter()
-            .map(|t| format!("{}/{}/{}", t.surface, t.pos, t.reading))
-            .collect();
-        assert_eq!(ta, tb, "{text}");
+        assert_eq!(
+            token_readings(&mut a, text),
+            token_readings(&mut b, text),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn prune_dominated_requires_matching_context_ids_and_all_features() {
+    let verb = entry(
+        "帰る",
+        1,
+        1,
+        1000,
+        "動詞,自立,*,*",
+        ("五段・ラ行", "基本形"),
+        "帰る",
+        "カエル",
+        "カエル",
+    );
+    // 先頭と一項目だけ違う候補を同コストで並べる。
+    let mut entries = vec![verb; 9];
+    entries[1].left_id = 2;
+    entries[2].right_id = 2;
+    entries[3].pos = "動詞,非自立,*,*".into();
+    entries[4].conj_type = "一段".into();
+    entries[5].conj_form = "連体形".into();
+    entries[6].base_form = "かえる".into();
+    entries[7].reading = "カヘル".into();
+    entries[8].pronunciation = "カーエル".into();
+
+    let mut builder = DictBuilder::new();
+    for e in &entries {
+        builder.add_entry(e.clone());
+    }
+    let mut opts = builder.write_options();
+    opts.prune_dominated = true;
+    let pruned = builder.build_with(&opts).unwrap();
+    assert_eq!(all_entries(&pruned), expected_order(&entries));
+}
+
+#[test]
+fn prune_dominated_keeps_contextual_readings() {
+    let word =
+        |s, id, cost, pos, reading, pron| entry(s, id, id, cost, pos, ("*", "*"), s, reading, pron);
+    // 「フウ」は最良パスに選ばれなくても、文脈による読みの補正で辞書から引き直す。
+    for (id, cost) in [(0, 5000), (0, 0), (1, 5000)] {
+        let mut builder = DictBuilder::new();
+        builder.add_entry(word("こんな", 0, 0, "連体詞,*,*,*", "コンナ", "コンナ"));
+        builder.add_entry(word("風", 0, 0, "名詞,一般,*,*", "カゼ", "カゼ"));
+        builder.add_entry(word("風", id, cost, "名詞,接尾,一般,*", "フウ", "フー"));
+        builder.add_entry(word("に", 0, 0, "助詞,格助詞,一般,*", "ニ", "ニ"));
+
+        for prune_dominated in [false, true] {
+            let mut opts = builder.write_options();
+            opts.prune_dominated = prune_dominated;
+            let mut analyzer = Analyzer::from_dict(builder.build_with(&opts).unwrap());
+            assert_eq!(
+                token_readings(&mut analyzer, "こんな風に"),
+                [
+                    "こんな/連体詞,*,*,*/コンナ/コンナ",
+                    "風/名詞,接尾,一般,*/フウ/フー",
+                    "に/助詞,格助詞,一般,*/ニ/ニ",
+                ],
+                "id={id} cost={cost} prune_dominated={prune_dominated}"
+            );
+            assert_eq!(
+                token_readings(&mut analyzer, "風"),
+                ["風/名詞,一般,*,*/カゼ/カゼ"]
+            );
+        }
     }
 }
 

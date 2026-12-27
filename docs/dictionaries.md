@@ -273,8 +273,10 @@ UniDic の CSV を `scripts/convert-unidic-csv.py` で変換するときも、�
   build / merge / repair の一時ファイルは排他的に新規作成し、同名がすでにある場合はエラーにする。
   その場合、既存の一時ファイルと出力先は変更しない
 
-`--prune-dominated`（build / merge / repair）は、同じ表層形・同じ文脈 ID の中でコストが最小でないエントリを除いた
-最終辞書を作る。解析結果（1-best）は変わらないが、除いた辞書は merge・repair の入力にできない。配布辞書には掛けていない。
+`--prune-dominated`（build / merge / repair）は、表層形・左右の文脈 ID・素性（品詞、活用型、活用形、原形、読み、発音）が
+すべて同じ候補のうち、コストが最小の 1 件だけを残す。同点なら先に登録した候補を残す。
+「こんな風に」の「風」をフウと読むような文脈補正で別の候補を使えるため、解析結果（1-best）は変わらない。
+除去済みの辞書は merge・repair の入力にできない。配布辞書には掛けていない。
 
 形式の設計・試したこと・計測は [hsd-format.md](hsd-format.md)、v6の変更点は [hsd-v6.md](hsd-v6.md)、素性の文法共有は [hsd-v5.md](hsd-v5.md) にまとめてある。
 

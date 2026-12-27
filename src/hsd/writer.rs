@@ -31,7 +31,7 @@ pub struct WriteOptions {
     /// メタデータ（`name`・`pos_scheme` と任意のキー）。`hasami_version`・`pruned_dominated`・
     /// `zero_matrix` は書き出し時に設定し直す
     pub meta: Meta,
-    /// 同じ表層形・同じ文脈 ID の中でコストが最小でない（同コストなら後ろの）エントリを除く。
+    /// 表層形・左右の文脈 ID・素性が同じ候補のうち、コストが最小のもの（同コストなら先頭）だけを残す。
     /// 1-best の解析結果は変わらないが、除いた辞書は repair・merge の入力にできない
     pub prune_dominated: bool,
 }
@@ -176,21 +176,30 @@ fn intern_u16(table: &mut StringTableBuilder, s: &str, what: &str) -> Result<u16
     Ok(id as u16)
 }
 
-/// 同じ表層形の群から、支配されるエントリを除いた残りの添字を返す
+/// 書き出す素性を比べる。活用なしの空文字列は書き出し時と同じく `*` とみなす。
+fn same_features(a: &DictEntry, b: &DictEntry) -> bool {
+    a.pos == b.pos
+        && or_asterisk(&a.conj_type) == or_asterisk(&b.conj_type)
+        && or_asterisk(&a.conj_form) == or_asterisk(&b.conj_form)
+        && a.base_form == b.base_form
+        && a.reading == b.reading
+        && a.pronunciation == b.pronunciation
+}
+
+/// 同じ表層形の群から、支配されるエントリを除いた残りの添字を `kept` に足す
 ///
-/// 同じ (left_id, right_id) のうちコスト最小（同コストなら先頭）だけを残す。Viterbi は
-/// `total < best` の先勝ちで比べ、同じ文脈 ID なら接続コストも同じなので、除いた側が
-/// 最良パスに選ばれることはない。残す側は元の位置に置いたままにするので、文脈 ID の違う
-/// 候補との同点の勝ち負けも変わらない。
+/// 左右の文脈 ID が同じなら接続コストも同じだが、最良パスの決定後に文脈補正が
+/// 別の素性を持つ候補を引き直す（例「こんな風に」のフウ）。素性まで同じ候補だけで
+/// コストを比べ、同点では Viterbi と同じく先の候補を残す。残す候補の順序は変えない。
 fn prune_group(entries: &[DictEntry], group: &[u32], kept: &mut Vec<u32>) {
     for (i, &a) in group.iter().enumerate() {
         let ea = &entries[a as usize];
         let dominated = group.iter().enumerate().any(|(j, &b)| {
             let eb = &entries[b as usize];
-            j != i
+            (eb.cost, j) < (ea.cost, i)
                 && eb.left_id == ea.left_id
                 && eb.right_id == ea.right_id
-                && (eb.cost < ea.cost || (eb.cost == ea.cost && j < i))
+                && same_features(ea, eb)
         });
         if !dominated {
             kept.push(a);
