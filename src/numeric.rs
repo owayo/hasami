@@ -21,7 +21,7 @@ mod kanji;
 mod month;
 pub(crate) mod units;
 mod year;
-pub(crate) use ascii::{AsciiPlan, apply as apply_ascii_quantities};
+pub(crate) use ascii::{AsciiPlan, apply as apply_ascii_quantities, unit_boundary_after};
 pub(crate) use interrogative::{
     apply as apply_interrogative_counters, may_apply as interrogative_counters_may_apply,
 };

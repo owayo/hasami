@@ -16,7 +16,7 @@ pub(super) struct WriteArgs {
     #[arg(long = "meta", value_name = "KEY=VALUE")]
     pub(super) meta: Vec<String>,
 
-    /// 同じ表層形・同じ文脈 ID の中でコストが最小でないエントリを除く（配布用の最終辞書向け）。
+    /// 表層形・左右の文脈 ID・素性が同じ候補のうち、最小コストの先頭の 1 件だけを残す。
     /// 1-best の解析結果は変わらない。除いた辞書は merge・repair の入力にできない
     #[arg(long)]
     pub(super) prune_dominated: bool,

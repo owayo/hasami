@@ -227,77 +227,75 @@ fn unmarked_long_vowels(reading: &str) -> usize {
 /// 「小売(コウリ)」は「小(コ)」+「売(ウリ)」となり「コーリ」にはならない。
 /// かな列だけを見て機械的に長音化すると、この区別が付かない。
 ///
-/// 分割は長い部品を優先して探し、最初に見つかった分割を採る。
+/// 各位置で最後まで分割できる最長の部品を優先する。同じ長さの部品の読みが
+/// 複数通り当てはまるときは、連結した発音がすべて一致した場合だけ採る。
 fn compose_pronunciation(
     surface: &str,
     reading: &str,
     parts: &HashMap<&str, Vec<(&str, Arc<str>)>>,
 ) -> Option<String> {
     let s: Vec<char> = surface.chars().collect();
-    let r: Vec<char> = reading.chars().collect();
     if s.len() < 2 {
         return None;
     }
-    let mut memo: HashMap<(usize, usize), Option<String>> = HashMap::new();
-    // 語全体を 1 部品にすると自分自身の（直したい）発音がそのまま返るので、
-    // 先頭の部品は語より短いものに限る
-    for len in (1..=MAX_PART_CHARS.min(s.len() - 1)).rev() {
-        let head: String = s[..len].iter().collect();
-        let Some(candidates) = parts.get(head.as_str()) else {
-            continue;
-        };
-        for (part_reading, part_pron) in candidates {
-            let n = part_reading.chars().count();
-            if n > r.len() || !part_reading.chars().eq(r[..n].iter().copied()) {
-                continue;
-            }
-            if let Some(rest) = compose_at(&s, &r, len, n, parts, &mut memo) {
-                let composed = format!("{part_pron}{rest}");
-                // 分割できても発音が読みと同じなら直すものが無い
-                return (composed != reading).then_some(composed);
-            }
-        }
-    }
-    None
+    let Ok(Some(composed)) = compose_at(&s, reading, 0, parts, &mut HashMap::new()) else {
+        return None;
+    };
+    (composed != reading).then_some(composed)
 }
 
-/// `compose_pronunciation` の本体。表層形 i 文字目・読み j 文字目から先を組み立てる。
+/// 分割できない場合（Ok(None)）と区別し、前の部品に戻って別の分割を採らないようにする。
+struct AmbiguousPronunciation;
+
+/// 表層形の i 文字目から先と、残りの読みに対応する発音を組み立てる。
 fn compose_at(
     s: &[char],
-    r: &[char],
+    reading: &str,
     i: usize,
-    j: usize,
     parts: &HashMap<&str, Vec<(&str, Arc<str>)>>,
     memo: &mut HashMap<(usize, usize), Option<String>>,
-) -> Option<String> {
+) -> Result<Option<String>, AmbiguousPronunciation> {
     if i == s.len() {
-        return (j == r.len()).then(String::new);
+        return Ok(reading.is_empty().then(String::new));
     }
-    if j >= r.len() {
-        return None;
+    if reading.is_empty() {
+        return Ok(None);
     }
-    if let Some(cached) = memo.get(&(i, j)) {
-        return cached.clone();
+    let key = (i, reading.len());
+    if let Some(cached) = memo.get(&key) {
+        return Ok(cached.clone());
     }
-    let mut found = None;
-    'outer: for len in (1..=MAX_PART_CHARS.min(s.len() - i)).rev() {
+    // 語全体を 1 部品にすると直したい発音がそのまま返るので、先頭だけ末尾を除く。
+    let end = if i == 0 { s.len() - 1 } else { s.len() };
+    let mut found: Option<String> = None;
+    for len in (1..=MAX_PART_CHARS.min(end - i)).rev() {
         let sub: String = s[i..i + len].iter().collect();
         let Some(candidates) = parts.get(sub.as_str()) else {
             continue;
         };
         for (part_reading, part_pron) in candidates {
-            let n = part_reading.chars().count();
-            if j + n > r.len() || !part_reading.chars().eq(r[j..j + n].iter().copied()) {
+            let Some(tail) = reading.strip_prefix(*part_reading) else {
                 continue;
-            }
-            if let Some(rest) = compose_at(s, r, i + len, j + n, parts, memo) {
+            };
+            let Some(rest) = compose_at(s, tail, i + len, parts, memo)? else {
+                continue;
+            };
+            if let Some(first) = &found {
+                if first.strip_prefix(part_pron.as_ref()) != Some(rest.as_str()) {
+                    return Err(AmbiguousPronunciation);
+                }
+            } else {
                 found = Some(format!("{part_pron}{rest}"));
-                break 'outer;
             }
         }
+        if found.is_some() {
+            break;
+        }
     }
-    memo.insert((i, j), found.clone());
-    found
+    if i != 0 {
+        memo.insert(key, found.clone());
+    }
+    Ok(found)
 }
 
 /// 発音の合成を試すエントリかどうか
@@ -2236,6 +2234,52 @@ pub fn write_lexicon_csv<W: std::io::Write>(dict: &Dictionary, writer: W) -> io:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compose_pronunciation_rejects_conflicting_splits_in_either_order() {
+        let mut parts = HashMap::from([
+            ("小", vec![("コ", "コ".into()), ("コウ", "コー".into())]),
+            ("売", vec![("ウリ", "ウリ".into()), ("リ", "リ".into())]),
+            ("卸", vec![("オロシ", "オロシ".into())]),
+        ]);
+        for _ in 0..2 {
+            assert_eq!(compose_pronunciation("小売", "コウリ", &parts), None);
+            assert_eq!(
+                compose_pronunciation("卸小売", "オロシコウリ", &parts),
+                None
+            );
+            for candidates in parts.values_mut() {
+                candidates.reverse();
+            }
+        }
+    }
+
+    #[test]
+    fn compose_pronunciation_accepts_splits_with_the_same_pronunciation() {
+        let parts = HashMap::from([
+            ("小", vec![("コ", "コ".into()), ("コウ", "コウ".into())]),
+            ("売", vec![("ウリ", "ウリ".into()), ("リ", "リ".into())]),
+            ("業", vec![("ギョウ", "ギョー".into())]),
+        ]);
+        assert_eq!(
+            compose_pronunciation("小売業", "コウリギョウ", &parts).as_deref(),
+            Some("コウリギョー")
+        );
+    }
+
+    #[test]
+    fn compose_pronunciation_prefers_the_longest_matching_part() {
+        let parts = HashMap::from([
+            ("小売", vec![("コウリ", "コウリ".into())]),
+            ("小", vec![("コウ", "コー".into())]),
+            ("売", vec![("リ", "リ".into())]),
+            ("業", vec![("ギョウ", "ギョー".into())]),
+        ]);
+        assert_eq!(
+            compose_pronunciation("小売業", "コウリギョウ", &parts).as_deref(),
+            Some("コウリギョー")
+        );
+    }
 
     #[test]
     fn test_build_and_lookup() {

@@ -63,6 +63,13 @@ pub(super) fn collect(input: &str, tokens: &[Token]) -> Vec<QuantitySpan> {
         }) {
             continue;
         }
+        // 「2cm³」の途中で切らないよう、英字単位の末尾を元入力で確かめる。
+        // 「7巻1回戦」のように次の数が続く和文の助数詞には適用しない。
+        if !crate::numeric::unit_boundary_after(tail)
+            && crate::numeric::units::reading(&suffix.surface).is_some()
+        {
+            continue;
+        }
         // 単位を含む一語の一部分へ当てない。空白をまたぐ組も既存検証で拒否する。
         let mut relative = [number.clone(), suffix.clone()];
         for token in &mut relative {
@@ -326,22 +333,15 @@ mod tests {
     }
 
     #[cfg(feature = "build")]
-    #[test]
-    fn analyzer_uses_whole_context_once_and_preserves_normal_tokens() {
+    fn analyzer_with_entries(entries: &[(&str, &str, &str, i16)]) -> crate::Analyzer {
         use crate::{Analyzer, DictEntry, dict::DictBuilder};
         let mut builder = DictBuilder::new();
-        for (surface, pos, reading) in [
-            ("冊子", "名詞,一般,*,*", "サッシ"),
-            ("7", "名詞,数,*,*", "ナナ"),
-            ("巻", "名詞,接尾,助数詞,*", "カン"),
-            ("1", "名詞,数,*,*", "イチ"),
-            ("回戦", "名詞,接尾,助数詞,*", "カイセン"),
-        ] {
+        for &(surface, pos, reading, cost) in entries {
             builder.add_entry(DictEntry {
                 surface: surface.into(),
                 left_id: 0,
                 right_id: 0,
-                cost: 0,
+                cost,
                 pos: pos.into(),
                 base_form: surface.into(),
                 reading: reading.into(),
@@ -349,7 +349,93 @@ mod tests {
                 ..Default::default()
             });
         }
-        let mut analyzer = Analyzer::from_dict(builder.build().unwrap());
+        Analyzer::from_dict(builder.build().unwrap())
+    }
+
+    #[cfg(feature = "build")]
+    #[test]
+    fn alphabetic_units_require_a_boundary_after_the_complete_unit() {
+        let mut analyzer = analyzer_with_entries(&[
+            ("2", "名詞,数,*,*", "ニ", -100),
+            ("kg", "名詞,接尾,助数詞,*", "キログラム", -110),
+            ("cm", "名詞,接尾,助数詞,*", "センチメートル", -110),
+        ]);
+        for text in ["2cm³", "2cm^3", "2kgＸ", "2kgX", "2kg１", "2kgｘ"] {
+            let spans = analyzer.quantity_spans(text).unwrap();
+            assert!(spans.is_empty(), "{text}: {spans:?}");
+        }
+        for (text, range, surface, pronunciation) in [
+            ("2kg", 0..3, "2kg", "ニキログラム"),
+            ("2kg Ｘ", 0..3, "2kg", "ニキログラム"),
+            ("2cm²", 0..5, "2cm²", "ニヘイホーセンチメートル"),
+            ("前2cm²を", 3..8, "2cm²", "ニヘイホーセンチメートル"),
+        ] {
+            let spans = analyzer.quantity_spans(text).unwrap();
+            let [span] = spans.as_slice() else {
+                panic!("{text}: {spans:?}");
+            };
+            assert_eq!(span.start..span.end, range, "{text}");
+            assert_eq!(&text[span.start..span.end], surface, "{text}");
+            assert_eq!(span.pronunciation, pronunciation, "{text}");
+        }
+    }
+
+    #[cfg(feature = "build")]
+    #[test]
+    fn decimal_point_between_digits_does_not_split_quantities() {
+        let mut analyzer = analyzer_with_entries(&[
+            ("1", "名詞,数,*,*", "イチ", -100),
+            ("2", "名詞,数,*,*", "ニ", -100),
+            ("3", "名詞,数,*,*", "サン", -100),
+            ("本", "名詞,接尾,助数詞,*", "ホン", -110),
+            ("点", "名詞,接尾,助数詞,*", "テン", -110),
+            (".", "記号,一般,*,*", "", -100),
+            ("．", "記号,一般,*,*", "", -100),
+        ]);
+        for text in ["3点12本", "1点12本", "3点2本", "3．12本"] {
+            let spans = analyzer.quantity_spans(text).unwrap();
+            assert!(spans.is_empty(), "{text}: {spans:?}");
+        }
+        for (text, expected) in [
+            ("3点12本", "サンテンイチニホン"),
+            ("1点12本", "イチテンイチニホン"),
+        ] {
+            let tokens = analyzer.try_tokenize(text).unwrap();
+            let pronunciation: String = tokens.iter().map(|t| t.pronunciation.as_ref()).collect();
+            assert_eq!(pronunciation, expected, "{text}");
+        }
+        for (text, expected) in [
+            ("3点", vec![(0..4, "3点", "サンテン")]),
+            (
+                "3点 12本",
+                vec![(0..4, "3点", "サンテン"), (5..10, "12本", "ジューニホン")],
+            ),
+            ("3.12本", vec![(0..7, "3.12本", "サンテンイチニホン")]),
+            ("得点12本", vec![(6..11, "12本", "ジューニホン")]),
+            ("前3点12本と2本", vec![(15..19, "2本", "ニホン")]),
+        ] {
+            let spans = analyzer.quantity_spans(text).unwrap();
+            let actual = spans
+                .iter()
+                .map(|s| {
+                    let surface = &text[s.start..s.end];
+                    (s.start..s.end, surface, s.pronunciation.as_str())
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(actual, expected, "{text}");
+        }
+    }
+
+    #[cfg(feature = "build")]
+    #[test]
+    fn analyzer_uses_whole_context_once_and_preserves_normal_tokens() {
+        let mut analyzer = analyzer_with_entries(&[
+            ("冊子", "名詞,一般,*,*", "サッシ", 0),
+            ("7", "名詞,数,*,*", "ナナ", 0),
+            ("巻", "名詞,接尾,助数詞,*", "カン", 0),
+            ("1", "名詞,数,*,*", "イチ", 0),
+            ("回戦", "名詞,接尾,助数詞,*", "カイセン", 0),
+        ]);
         let text = "冊子7巻1回戦";
         let before = analyzer.try_tokenize(text).unwrap();
         let spans = analyzer.quantity_spans(text).unwrap();
