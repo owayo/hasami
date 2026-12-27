@@ -441,6 +441,62 @@ fn test_end_to_end_mecab_format() {
     assert_eq!(lines.len(), 5); // 4 tokens + EOS
 }
 
+#[cfg(feature = "cli")]
+#[test]
+fn test_cli_tokenize_mecab_keeps_nine_csv_columns() {
+    let tmp = tempfile::tempdir().unwrap();
+    let csv = tmp.path().join("words.csv");
+    std::fs::write(
+        &csv,
+        concat!(
+            "東京,0,0,0,名詞,固有名詞,地域,\"a,\"\"b\"\"\",*,*,東京,トウキョウ,トーキョー\n",
+            "猫,0,0,0,名詞\n",
+            "牛,0,0,0,名詞,,動物,,,,牛,ウシ,ウシ\n",
+            "犬,0,0,0,名詞,*,*,*\n",
+        ),
+    )
+    .unwrap();
+    let mut builder = DictBuilder::new();
+    builder.add_csv(&csv).unwrap();
+    let dict = tmp.path().join("test.hsd");
+    write_hsd(&builder, &dict);
+    let (ok, out, err) = run_cli_tokenize(&dict, &["-j", "1"], "東京\n猫\n牛\n犬\n".as_bytes());
+    assert!(ok, "{err}");
+    let mut lines = std::str::from_utf8(&out).unwrap().lines();
+    for (surface, expected) in [
+        (
+            "東京",
+            [
+                "名詞",
+                "固有名詞",
+                "地域",
+                "a,\"b\"",
+                "*",
+                "*",
+                "東京",
+                "トウキョウ",
+                "トーキョー",
+            ],
+        ),
+        ("猫", ["名詞", "*", "*", "*", "*", "*", "猫", "*", "*"]),
+        (
+            "牛",
+            ["名詞", "*", "動物", "*", "*", "*", "牛", "ウシ", "ウシ"],
+        ),
+        ("犬", ["名詞", "*", "*", "*", "*", "*", "犬", "*", "*"]),
+    ] {
+        let (word, features) = lines.next().unwrap().split_once('\t').unwrap();
+        assert_eq!(word, surface);
+        let mut reader = csv::ReaderBuilder::new()
+            .has_headers(false)
+            .from_reader(features.as_bytes());
+        let fields = reader.records().next().unwrap().unwrap();
+        assert_eq!(fields.iter().collect::<Vec<_>>(), expected, "{surface}");
+        assert_eq!(lines.next(), Some("EOS"));
+    }
+    assert_eq!(lines.next(), None);
+}
+
 #[test]
 fn test_end_to_end_wakachi_format() {
     let dict = build_test_dictionary();

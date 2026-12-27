@@ -434,16 +434,18 @@ pub fn format_mecab(tokens: &[Token]) -> String {
 pub fn push_mecab(output: &mut String, tokens: &[Token]) {
     for token in tokens {
         output.push_str(&token.surface);
-        output.push('\t');
-        output.push_str(&token.pos);
-        for field in [
+        // 辞書の CSV 書き出しと同じく、4 項目目に含まれるカンマは残す。
+        let mut parts = token.pos.splitn(4, ',');
+        let pos: [&str; 4] = std::array::from_fn(|_| parts.next().unwrap_or_default());
+        let features: [&str; 5] = [
             &token.conj_type,
             &token.conj_form,
             &token.base_form,
             &token.reading,
             &token.pronunciation,
-        ] {
-            output.push(',');
+        ];
+        for (i, field) in pos.into_iter().chain(features).enumerate() {
+            output.push(if i == 0 { '\t' } else { ',' });
             if field.is_empty() {
                 output.push('*');
             } else if field
@@ -841,6 +843,41 @@ mod tests {
         assert_eq!(&fields[6], "a,\"b\"");
         assert_eq!(&fields[7], "*");
         assert_eq!(&fields[8], "*");
+    }
+
+    #[test]
+    fn test_format_mecab_pads_and_quotes_pos_columns() {
+        let mut token = make_analyzer().tokenize("猫").remove(0);
+        token.base_form = "ねこ".into();
+        token.pronunciation = "ネコー".into();
+        for (pos, expected) in [
+            ("名詞", ["名詞", "*", "*", "*"]),
+            ("", ["*", "*", "*", "*"]),
+            ("名詞,,動物,", ["名詞", "*", "動物", "*"]),
+            (
+                "\"名詞\",一\r\n般,*,a,\"b\"",
+                ["\"名詞\"", "一\r\n般", "*", "a,\"b\""],
+            ),
+        ] {
+            token.pos = pos.into();
+            let output = format_mecab(std::slice::from_ref(&token));
+            let features = output
+                .strip_prefix("猫\t")
+                .unwrap()
+                .strip_suffix("\nEOS\n")
+                .unwrap();
+            let mut reader = csv::ReaderBuilder::new()
+                .has_headers(false)
+                .from_reader(features.as_bytes());
+            let mut records = reader.records();
+            let fields = records.next().unwrap().unwrap();
+            assert_eq!(fields.len(), 9, "{pos:?}");
+            assert_eq!(fields.iter().take(4).collect::<Vec<_>>(), expected);
+            assert_eq!(&fields[6], "ねこ");
+            assert_eq!(&fields[7], "ネコ");
+            assert_eq!(&fields[8], "ネコー");
+            assert!(records.next().is_none());
+        }
     }
 
     #[test]
