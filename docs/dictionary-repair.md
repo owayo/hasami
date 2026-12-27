@@ -41,6 +41,9 @@ hasami repair --dict dict/ipadic-neologd-sudachi.hsd \
 範囲外 ID のエントリを発音の借用元に使わないよう、最初に落とす。削除リストは上流の辞書の品詞で書くので降格より先に、
 `--merge` で足す語は削除・降格の対象にしないので最後に適用する。
 
+削除リストでは、表層形の前後の空白や先頭の `#` を残す場合は、表層形を二重引用符で囲む。
+削除理由も二重引用符で囲めば、改行を含められる。エラーや一致しなかった規則の行番号はレコードの開始行を示す。
+
 非公開リポジトリから取得した `dict/user-remove/` に削除リスト、`dict/user/` に追加エントリを置く。
 取得ブランチは `scripts/dictionary-inputs.json` に記録し、辞書用 CI は main の HEAD を使う。取得手順は
 [dictionaries.md](dictionaries.md) の「辞書のローカルビルド」を参照。

@@ -38,6 +38,50 @@ where
     })
 }
 
+/// 各レコードの開始行（1 始まり）、入力中の開始バイト位置、列を返す。
+fn csv_records(
+    path: &Path,
+    content: &str,
+) -> impl Iterator<Item = io::Result<(usize, usize, csv::StringRecord)>> {
+    let bytes = content.as_bytes();
+    let reader = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .flexible(true)
+        .from_reader(bytes);
+
+    // リーダーが最初に読み飛ばす UTF-8 BOM はレコードに含めない。
+    let mut start = if content.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    };
+    let mut line_no = 1;
+    reader.into_records().map(move |result| {
+        let position = match &result {
+            Ok(record) => record.position(),
+            Err(error) => error.position(),
+        };
+        // リーダーの位置は空行を飛ばす前を指す。前のレコードの引用内も含め、
+        // 今回の先頭まで進みながら物理改行を数える。CRLF は LF でだけ数える。
+        let offset = position.map_or(start, |p| p.byte() as usize);
+        while let Some(&byte) = bytes.get(start)
+            && (start < offset || matches!(byte, b'\r' | b'\n'))
+        {
+            start += 1;
+            if byte == b'\n' || (byte == b'\r' && bytes.get(start) != Some(&b'\n')) {
+                line_no += 1;
+            }
+        }
+        let record = result.map_err(|e| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}:{line_no}: CSV parse error: {e}", path.display()),
+            )
+        })?;
+        Ok((line_no, start, record))
+    })
+}
+
 /// MeCab 形式 CSV の 1 エントリの列数
 const MECAB_CSV_COLUMNS: usize = 13;
 
@@ -707,7 +751,7 @@ pub struct RemovalStats {
 
 /// 削除リスト CSV の 1 行
 struct RemovalRule {
-    line_no: u64,
+    line_no: usize,
     text: String,
     /// 品詞の接頭辞（`,` で区切った要素）。空なら品詞を問わない
     pos_prefix: Vec<String>,
@@ -1289,7 +1333,8 @@ impl DictBuilder {
     /// その品詞で始まるエントリだけを削除する。品詞は `"名詞,固有名詞,人名"` のように
     /// 引用符で 1 つの列にまとめ、`,` で区切った要素単位で前方一致をとる
     /// （`名詞,固有名詞,人` は `名詞,固有名詞,人名,姓` に一致しない）。3 列目が無いか空なら
-    /// 品詞を問わない。`#` で始まる行と空行は読み飛ばす。
+    /// 品詞を問わない。引用した表層形は前後の空白も含めて照合する。
+    /// 引用の外で `#` から始まる行と空行は読み飛ばす。
     ///
     /// Returns: 読んだ行数・削除したエントリ数・どのエントリにも一致しなかった行
     pub fn drop_entries_from_csv<P: AsRef<Path>>(&mut self, path: P) -> io::Result<RemovalStats> {
@@ -1300,28 +1345,18 @@ impl DictBuilder {
         // 表層形 → 読み → その組に対応する行の添字
         let mut rules: Vec<RemovalRule> = Vec::new();
         let mut index: HashMap<String, HashMap<String, Vec<usize>>> = HashMap::new();
-        // 行番号を正確に出すため 1 行ずつ読む (CSV リーダーの行位置は空行やコメント行を数えない)。
-        // 削除リストは小さく、1 つの値が行をまたぐこともない
-        for (idx, line) in content.lines().enumerate() {
-            let line_no = (idx + 1) as u64;
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let mut rdr = csv::ReaderBuilder::new()
-                .has_headers(false)
-                .flexible(true)
-                .trim(csv::Trim::All)
-                .from_reader(line.as_bytes());
-            let record = match rdr.records().next() {
-                Some(Ok(record)) => record,
-                Some(Err(e)) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        format!("{}:{}: CSV parse error: {}", path.display(), line_no, e),
-                    ));
+        // 理由欄の引用内にある改行から、別の削除規則を作らない。
+        for result in csv_records(path, &content) {
+            let (line_no, start, record) = result?;
+            // 引用した表層形では、先頭の空白や # も語の一部。
+            let surface = if content[start..].starts_with('"') {
+                &record[0]
+            } else {
+                let surface = record[0].trim();
+                if surface.starts_with('#') || (surface.is_empty() && record.len() == 1) {
+                    continue;
                 }
-                None => continue,
+                surface
             };
             if record.len() < 2 {
                 return Err(io::Error::new(
@@ -1334,11 +1369,12 @@ impl DictBuilder {
                     ),
                 ));
             }
-            let pos = record.get(2).unwrap_or("");
+            let reading = record[1].trim();
+            let pos = record.get(2).unwrap_or("").trim();
             let text = if pos.is_empty() {
-                format!("{},{}", &record[0], &record[1])
+                format!("{surface},{reading}")
             } else {
-                format!("{},{},\"{}\"", &record[0], &record[1], pos)
+                format!("{surface},{reading},\"{pos}\"")
             };
             let pos_prefix = if pos.is_empty() {
                 Vec::new()
@@ -1346,9 +1382,9 @@ impl DictBuilder {
                 pos.split(',').map(|p| p.trim().to_string()).collect()
             };
             index
-                .entry(record[0].to_string())
+                .entry(surface.to_string())
                 .or_default()
-                .entry(record[1].to_string())
+                .entry(reading.to_string())
                 .or_default()
                 .push(rules.len());
             rules.push(RemovalRule {
@@ -1749,36 +1785,8 @@ impl DictBuilder {
         let raw_bytes = std::fs::read(path)?;
         let content = Self::decode_to_utf8(&raw_bytes);
 
-        let mut rdr = csv::ReaderBuilder::new()
-            .has_headers(false)
-            .flexible(true)
-            .from_reader(content.as_bytes());
-
-        // エラーに出す行番号。CSV リーダーの行位置は読み飛ばした空行を数えないので、
-        // レコードの開始位置までの改行を数えて実際の行番号を求める
-        let bytes = content.as_bytes();
-        let (mut line_no, mut scanned) = (1usize, 0usize);
-        for result in rdr.records() {
-            let record = result.map_err(|e| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("{}: CSV parse error: {}", path.display(), e),
-                )
-            })?;
-            // 位置は読み飛ばした空行の先頭を指すことがあるので、改行の後ろまで進める
-            let mut start = record
-                .position()
-                .map_or(scanned, |p| (p.byte() as usize).min(bytes.len()));
-            while start < bytes.len() && matches!(bytes[start], b'\n' | b'\r') {
-                start += 1;
-            }
-            if start > scanned {
-                line_no += bytes[scanned..start]
-                    .iter()
-                    .filter(|&&b| b == b'\n')
-                    .count();
-                scanned = start;
-            }
+        for result in csv_records(path, &content) {
+            let (line_no, _, record) = result?;
             if is_comment_record(&record) {
                 continue;
             }
@@ -1972,23 +1980,16 @@ impl DictBuilder {
         let raw_bytes = std::fs::read(path)?;
         let content = Self::decode_to_utf8(&raw_bytes);
 
-        let mut rdr = csv::ReaderBuilder::new()
-            .has_headers(false)
-            .flexible(true)
-            .from_reader(content.as_bytes());
-
-        for (idx, result) in rdr.records().enumerate() {
-            let line_no = idx + 1;
-            let record = result.map_err(|e| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("unk.def:{}: CSV parse error: {}", line_no, e),
-                )
-            })?;
+        for result in csv_records(path, &content) {
+            let (line_no, _, record) = result?;
             if record.len() < 5 {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
-                    format!("unk.def:{}: too few columns ({})", line_no, record.len()),
+                    format!(
+                        "{}:{line_no}: too few columns ({})",
+                        path.display(),
+                        record.len()
+                    ),
                 ));
             }
 
@@ -2061,28 +2062,43 @@ impl DictBuilder {
 
             // カテゴリ定義: CATEGORY_NAME invoke group length
             if in_category_section {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 4 {
-                    let name = parts[0].to_string();
-                    let invoke: bool = parts[1] == "1";
-                    let group: bool = parts[2] == "1";
-                    let length: u32 = parts[3].parse().map_err(|e| {
+                let line_no = i + 1;
+                let mut values = fields.take_while(|value| !value.starts_with('#'));
+                let mut required = |field: &str| {
+                    values.next().ok_or_else(|| {
                         io::Error::new(
                             io::ErrorKind::InvalidData,
-                            format!("char.def: invalid length `{}`: {}", parts[3], e),
+                            format!(
+                                "{}:{line_no}: missing {field} for `{first}`",
+                                path.display()
+                            ),
                         )
-                    })?;
+                    })
+                };
+                let mut flag = |field: &str| match required(field)? {
+                    "0" => Ok(false),
+                    "1" => Ok(true),
+                    value => Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!(
+                            "{}:{line_no}: invalid {field} `{value}`: expected 0 or 1",
+                            path.display()
+                        ),
+                    )),
+                };
+                let invoke = flag("invoke")?;
+                let group = flag("group")?;
+                let length = parse_field(path, line_no, "length", required("length")?)?;
 
-                    categories.insert(
-                        name.clone(),
-                        CharClass {
-                            name,
-                            invoke,
-                            group,
-                            length,
-                        },
-                    );
-                }
+                categories.insert(
+                    first.to_string(),
+                    CharClass {
+                        name: first.to_string(),
+                        invoke,
+                        group,
+                        length,
+                    },
+                );
             }
         }
 

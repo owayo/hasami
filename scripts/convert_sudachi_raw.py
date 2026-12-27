@@ -619,6 +619,30 @@ DEDUP_KEYS = {
 }
 
 
+def existing_rows(path):
+    """辞書ビルダーと同じく UTF-8 を優先し、EUC-JP のダッシュは JIS 側で読む。
+
+    Yields:
+        list: 既存辞書の CSV の 1 行。どちらの符号化でも読めなければ返さない。
+
+    """
+    for encoding in ("utf-8-sig", "euc_jp"):
+        with path.open(encoding=encoding, newline="") as file:
+            # 失敗した読みのキーが残らないよう、集合を複製せず先に末尾まで検査する。
+            try:
+                while file.read(64 * 1024):
+                    pass
+            except UnicodeDecodeError:
+                continue
+            file.seek(0)
+            lines = file
+            if encoding == "euc_jp":
+                # Python の euc_jp は 0xA1BD だけ CP932 側に写す。
+                lines = (line.replace("\u2015", "\u2014") for line in file)
+            yield from csv.reader(lines)
+            return
+
+
 def load_existing(paths, key):
     """既存辞書 (MeCab 形式 CSV) のエントリを重複判定のキーにする.
 
@@ -629,16 +653,9 @@ def load_existing(paths, key):
     keys = set()
     for path in paths:
         for f in csv_files(path):
-            # IPAdic は EUC-JP、NEologd 等は UTF-8。途中で失敗したら読み直す
-            for encoding in ("utf-8", "euc_jp"):
-                try:
-                    with open(f, encoding=encoding, newline="") as fh:
-                        for row in csv.reader(fh):
-                            if len(row) >= 12:
-                                keys.add(key(row[0], row[4], row[11]))
-                    break
-                except UnicodeDecodeError:
-                    continue
+            for row in existing_rows(f):
+                if len(row) >= 12:
+                    keys.add(key(row[0], row[4], row[11]))
     return keys
 
 

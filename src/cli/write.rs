@@ -41,6 +41,11 @@ pub(super) fn ensure_hsd_extension(path: &Path) -> PathBuf {
     }
 }
 
+/// merge・repair で出力を省略した場合は、拡張子を変えずに読み込んだ辞書を上書きする。
+pub(super) fn update_output_path(dict: &Path, output: Option<&Path>) -> PathBuf {
+    output.map_or_else(|| dict.to_path_buf(), ensure_hsd_extension)
+}
+
 fn make_trie_progress_bar() -> ProgressBar {
     let pb = ProgressBar::new(0);
     pb.set_style(

@@ -1121,6 +1121,50 @@ fn test_old_format_versions_are_rejected_with_rebuild_hint() {
 }
 
 #[test]
+fn test_char_def_categories_control_unknown_word_grouping() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("char.def");
+    for (group, expected) in [(0, "A B C"), (1, "ABC")] {
+        let content = format!(
+            "# categories\n\nDEFAULT 0 1 0\nALPHA 1 {group} 1 # letters\n0x0041..0x005A ALPHA\n"
+        );
+        std::fs::write(&path, content).unwrap();
+        let mut builder = test_builder();
+        builder.load_char_def(&path).unwrap();
+        let mut analyzer = Analyzer::from_dict(builder.build().unwrap());
+        let tokens = analyzer.tokenize("ABC");
+        assert!(tokens.iter().all(|t| !t.is_known));
+        assert_eq!(format_wakachi(&tokens), expected, "group={group}");
+    }
+}
+
+#[test]
+fn test_char_def_rejects_invalid_categories_with_location() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("char.def");
+    for (line, field) in [
+        ("ALPHA 1 0", "length"),
+        ("ALPHA", "invoke"),
+        ("ALPHA 1", "group"),
+        ("ALPHA 1 0 # missing", "length"),
+        ("ALPHA 2 0 1", "invoke"),
+        ("ALPHA 01 0 1", "invoke"),
+        ("ALPHA 1 yes 1", "group"),
+        ("ALPHA 1 0 X", "length"),
+        ("ALPHA 1 0 -1", "length"),
+        ("ALPHA 1 0 4294967296", "length"),
+    ] {
+        let content = format!("# categories\n{line}\n0x0041..0x005A ALPHA\n");
+        std::fs::write(&path, content).unwrap();
+        let err = DictBuilder::new().load_char_def(&path).expect_err(line);
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData, "{line}");
+        let message = err.to_string();
+        assert!(message.contains(&format!("{}:2:", path.display())), "{err}");
+        assert!(message.contains(field), "{line}: {err}");
+    }
+}
+
+#[test]
 fn test_char_def_roundtrip() {
     use hasami::char_class::{CharClass, CharClassifier, CharType};
     use std::collections::HashMap;
@@ -2033,6 +2077,40 @@ fn test_remove_csv_reason_does_not_affect_matching() {
 }
 
 #[test]
+fn test_remove_csv_preserves_quoted_surfaces_and_multiline_reasons() {
+    for bom in ["", "\u{feff}"] {
+        let mut builder = DictBuilder::new();
+        for (surface, reading) in [
+            ("対象", "タイショウ"),
+            ("別", "ベツ"),
+            ("　別", "ベツ"),
+            ("#別", "ベツ"),
+        ] {
+            builder.add_entry(entry(surface, "名詞,一般,*,*", surface, reading, reading));
+        }
+        let csv = write_temp(
+            "remove_quoted.csv",
+            &format!(
+                "{bom}# コメント\r\n対象,タイショウ,,\"例\r\n別,ベツ,,説明\"\r\n\
+                 \"　別\",ベツ\r\n\"#別\",ベツ\r\n\r\n未登録,ミトウロク\r\n"
+            ),
+        );
+        let stats = builder.drop_entries_from_csv(&csv).unwrap();
+        assert_eq!((stats.rows, stats.dropped), (4, 3));
+        assert_eq!(stats.unmatched_samples, ["7: 未登録,ミトウロク"]);
+        let dict = builder.build().unwrap();
+        let mut exported = Vec::new();
+        hasami::dict::write_lexicon_csv(&dict, &mut exported).unwrap();
+        let mut reader = csv::ReaderBuilder::new()
+            .has_headers(false)
+            .from_reader(exported.as_slice());
+        let surfaces: Vec<_> = reader.records().map(|r| r.unwrap()[0].to_owned()).collect();
+        assert_eq!(surfaces, ["別"]);
+        std::fs::remove_file(csv).unwrap();
+    }
+}
+
+#[test]
 fn test_remove_csv_pos_prefix_is_element_wise() {
     let mut builder = builder_with_name_collisions();
     // 「人」は「人名」の途中までなので、要素単位の前方一致では一致しない
@@ -2338,8 +2416,94 @@ fn test_export_preserves_io_errors() {
 }
 
 // ==========================================================================
-// hasami repair の CLI
+// hasami merge・repair の CLI
 // ==========================================================================
+
+#[cfg(feature = "cli")]
+mod cli_update_output {
+    use super::*;
+    use std::fs;
+    use std::path::Path;
+
+    fn prepare(dir: &Path) {
+        for (name, word) in [("a.bak", "甲"), ("a.hsd", "乙")] {
+            let mut builder = DictBuilder::new();
+            builder.add_entry(entry_with_ids(word, 0, 0));
+            write_hsd(&builder, &dir.join(name));
+        }
+        fs::write(
+            dir.join("add.csv"),
+            "丙,0,0,1,名詞,一般,*,*,*,*,丙,ヘイ,ヘイ\n",
+        )
+        .unwrap();
+    }
+
+    fn run(dir: &Path, args: &[&str]) -> String {
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_hasami"))
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success(), "{args:?}: {stderr}");
+        stderr.into_owned()
+    }
+
+    fn check_updates(command: &str, add: &str) {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        prepare(dir);
+        let input = dir.join("a.bak");
+        let sibling = dir.join("a.hsd");
+        let original = fs::read(&input).unwrap();
+        let untouched = fs::read(&sibling).unwrap();
+        let surfaces = |path: &Path| Dictionary::load(path).unwrap().surfaces().unwrap();
+
+        // 明示した出力にだけ .hsd を補う。
+        for output in ["other.hsd", "copy"] {
+            run(dir, &[command, "-d", "a.bak", add, "add.csv", "-o", output]);
+            assert_eq!(
+                surfaces(&dir.join(output).with_extension("hsd")),
+                ["丙", "甲"]
+            );
+            assert!(fs::read(&input).unwrap() == original);
+            assert!(fs::read(&sibling).unwrap() == untouched);
+        }
+
+        run(dir, &[command, "-d", "a.bak", add, "add.csv"]);
+        assert!(
+            fs::read(&sibling).unwrap() == untouched,
+            "{command} changed a.hsd"
+        );
+        assert_eq!(surfaces(&input), ["丙", "甲"]);
+
+        run(dir, &[command, "-d", "a.hsd", add, "add.csv"]);
+        assert_eq!(surfaces(&sibling), ["丙", "乙"]);
+    }
+
+    #[test]
+    fn merge_updates_only_the_selected_dictionary() {
+        check_updates("merge", "-i");
+    }
+
+    #[test]
+    fn repair_updates_only_the_selected_dictionary() {
+        check_updates("repair", "--merge");
+    }
+
+    #[test]
+    fn repair_skips_rebuild_when_unchanged() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        prepare(dir);
+        let input = fs::read(dir.join("a.bak")).unwrap();
+        let sibling = fs::read(dir.join("a.hsd")).unwrap();
+        let stderr = run(dir, &["repair", "-d", "a.bak"]);
+        assert!(fs::read(dir.join("a.hsd")).unwrap() == sibling);
+        assert!(fs::read(dir.join("a.bak")).unwrap() == input);
+        assert!(stderr.contains("Skipping rebuild"), "{stderr}");
+    }
+}
 
 /// `hasami repair` を実行し、書き出された辞書の (表層形, 読み) を返す
 #[cfg(feature = "cli")]
@@ -2489,6 +2653,34 @@ fn test_add_csv_reports_physical_line_number() {
     let err = builder.add_csv(&csv).unwrap_err().to_string();
     assert!(err.contains(":4: too few columns"), "{err}");
     let _ = std::fs::remove_file(&csv);
+}
+
+/// 辞書 CSV と unk.def のエラーには、空行や引用内の改行も数えたレコードの開始行を出す。
+#[test]
+fn test_csv_and_unk_report_physical_line_numbers() {
+    for newline in ["\n", "\r\n", "\r"] {
+        for (prefix, line_no) in [
+            ("DEFAULT,0,0,99,名詞\n", 2),
+            ("DEFAULT,0,0,99,名詞\n\n\n", 4),
+            ("\u{feff}\n\n", 3),
+            ("\u{feff}DEFAULT,0,0,99,\"名詞\n一般\"\n\n", 4),
+        ] {
+            let input = format!("{prefix}ALPHA,Z,0,99,\"名詞\n一般\"").replace('\n', newline);
+            for name in ["line_number.csv", "line_number_unk.def"] {
+                let path = write_temp(name, &input);
+                let mut builder = DictBuilder::new();
+                let result = if name.ends_with(".csv") {
+                    builder.add_csv(&path)
+                } else {
+                    builder.load_unk(&path)
+                };
+                let _ = std::fs::remove_file(&path);
+                let error = result.unwrap_err().to_string();
+                let expected = format!("{}:{line_no}: invalid left_id `Z`", path.display());
+                assert!(error.starts_with(&expected), "{input:?}: {error}");
+            }
+        }
+    }
 }
 
 // ==========================================================================

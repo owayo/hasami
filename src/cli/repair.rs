@@ -1,8 +1,6 @@
 //! 辞書の修復・削除・降格と、修復後の CSV マージ。
 
-use super::write::{
-    WriteArgs, add_csv, append_repairs, ensure_hsd_extension, file_name, write_dict,
-};
+use super::write::{WriteArgs, add_csv, append_repairs, file_name, update_output_path, write_dict};
 use hasami::dict::DictBuilder;
 use hasami::hsd::Dictionary;
 use std::io;
@@ -273,7 +271,7 @@ impl RepairArgs {
             ops.push(format!("merge:{}", file_name(path)));
         }
 
-        let output_path = ensure_hsd_extension(output.unwrap_or(dict_path));
+        let output_path = update_output_path(dict_path, output);
         let unchanged =
             lexical_fixed == 0 && fixed == 0 && dropped == 0 && demoted == 0 && added == 0;
         if unchanged && output_path == dict_path && !write.prune_dominated && write.meta.is_empty()
