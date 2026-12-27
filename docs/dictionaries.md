@@ -46,6 +46,8 @@ hasami dict install ipadic.hsd.zst    # 手で持ち込んだ辞書を確かめ�
 辞書の保存先は次の順に決まる。`hasami tokenize`、Rust の `Analyzer::load_default()`、Python の `hasami.Analyzer()` は
 辞書のパスを省略すると `HASAMI_DICT` が指定するファイルを優先し、未設定ならこの保存先から辞書を選ぶ。
 複数の辞書があれば、推奨順（ipadic-neologd-sudachi → ipadic-neologd → ipadic → そのほかの名前順）の最初を使う。
+自動選択と `hasami dict list` では、先頭が `.` のファイルと、ファイル名を UTF-8 で表せないものを除く。
+`HASAMI_DICT` や `--dict` でパスを明示した場合は、指定したファイルを使う。
 
 1. 環境変数 `HASAMI_DATA_DIR`
 2. `$XDG_DATA_HOME/hasami/`

@@ -524,16 +524,14 @@ fn other_dictionaries(dir: &Path, distributed: &[ListRow]) -> io::Result<Vec<(St
     for entry in entries {
         let entry = entry?;
         let path = entry.path();
-        if let Ok(name) = entry.file_name().into_string()
-            && let Some(stem) = name.strip_suffix(".hsd")
-            && !stem.starts_with('.')
+        if let Some(stem) = hasami::analyzer::local_dictionary_name(&path)
             && !distributed
                 .iter()
                 .any(|row| same_destination(&row.path, &path))
         {
             let metadata = path
                 .metadata()
-                .map_err(|e| io::Error::new(e.kind(), format!("{name}: {e}")))?;
+                .map_err(|e| io::Error::new(e.kind(), format!("{stem}.hsd: {e}")))?;
             if metadata.is_file() {
                 others.push((stem.to_string(), path));
             }
@@ -942,6 +940,32 @@ fn list_ipadic_catalog(dir: &Path, file: &str) -> Vec<ListRow> {
     };
     let default = hasami::analyzer::preferred_dict_in(dir);
     list_rows(dir, Some(("mirror", &catalog)), default.as_deref()).unwrap()
+}
+
+#[test]
+fn dict_list_skips_hidden_files_when_selecting_the_default() {
+    let dir = std::env::temp_dir().join(format!("hasami-dict-hidden-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let list = || {
+        let default = hasami::analyzer::preferred_dict_in(&dir);
+        list_rows(&dir, None, default.as_deref()).unwrap()
+    };
+    let hidden = dir.join(".backup.hsd");
+    let visible = dir.join("私の辞書.hsd");
+    std::fs::write(&hidden, b"").unwrap();
+    let alone = list();
+    std::fs::write(&visible, b"").unwrap();
+    let both = list();
+    std::fs::remove_file(&hidden).unwrap();
+    std::fs::remove_file(&visible).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+
+    assert_eq!(alone.len(), hasami::analyzer::DISTRIBUTED_DICTS.len());
+    assert!(!alone.iter().any(|row| row.default));
+    assert_eq!(both.len(), alone.len() + 1);
+    let mut defaults = both.iter().filter(|row| row.default);
+    assert_eq!(defaults.next().map(|row| &row.path), Some(&visible));
+    assert!(defaults.next().is_none());
 }
 
 #[test]
