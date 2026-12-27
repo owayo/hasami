@@ -428,15 +428,20 @@ struct ListRow {
     default: bool,
 }
 
+// 目録や既定の探索で使う綴りとディレクトリの列挙で得る綴りは違うことがある。
+// 大小文字だけ違うときは、両方のパスが同じファイルを指す環境でだけ同一視する。
+fn same_destination(a: &Path, b: &Path) -> bool {
+    a == b
+        || (a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
+            && same_file::is_same_file(a, b).unwrap_or(false))
+}
+
 fn list_row(
     name: &str,
-    dir: &Path,
-    remote: Option<(&str, &Catalog)>,
+    path: PathBuf,
+    remote: Option<(&str, &DistributedDict)>,
     default: Option<&Path>,
 ) -> io::Result<ListRow> {
-    let entry = remote.and_then(|(_, catalog)| catalog.find(name));
-    let file = entry.map_or_else(|| format!("{name}.hsd"), DistributedDict::local_file);
-    let path = dir.join(file);
     let local = inspect_local(&path);
     let version = match &local {
         Local::Readable { version, .. } => version.clone(),
@@ -446,21 +451,17 @@ fn list_row(
         Some(v) => format!("hasami {v}"),
         None => "unknown hasami".to_string(),
     };
-    let (state, status) = match (&local, entry, remote) {
-        (Local::Missing, _, _) => ("missing", "not downloaded".to_string()),
-        (Local::Unreadable { reason, .. }, _, _) => {
-            ("unreadable", format!("unreadable ({reason})"))
-        }
-        (Local::Readable { .. }, Some(entry), Some((label, _))) => {
-            match download::verify(&path, entry)? {
-                Verification::Verified => ("verified", format!("verified (matches {label})")),
-                _ => (
-                    "differs",
-                    format!("differs from {label} ({})", built_by(&version)),
-                ),
-            }
-        }
-        (Local::Readable { .. }, _, _) => {
+    let (state, status) = match (&local, remote) {
+        (Local::Missing, _) => ("missing", "not downloaded".to_string()),
+        (Local::Unreadable { reason, .. }, _) => ("unreadable", format!("unreadable ({reason})")),
+        (Local::Readable { .. }, Some((label, entry))) => match download::verify(&path, entry)? {
+            Verification::Verified => ("verified", format!("verified (matches {label})")),
+            _ => (
+                "differs",
+                format!("differs from {label} ({})", built_by(&version)),
+            ),
+        },
+        (Local::Readable { .. }, None) => {
             if version.as_deref() == Some(env!("CARGO_PKG_VERSION")) {
                 ("ok", format!("ok ({})", built_by(&version)))
             } else {
@@ -473,16 +474,16 @@ fn list_row(
     };
     let size = match &local {
         Local::Readable { size, .. } | Local::Unreadable { size, .. } => Some(*size),
-        Local::Missing => entry.map(|e| e.size),
+        Local::Missing => remote.map(|(_, e)| e.size),
     };
-    let summary = entry
-        .map(|e| e.summary.clone())
+    let summary = remote
+        .map(|(_, e)| e.summary.clone())
         .filter(|s| !s.is_empty())
         .or_else(|| download::summary(name).map(str::to_string))
         .unwrap_or_default();
     Ok(ListRow {
         name: name.to_string(),
-        default: default == Some(path.as_path()),
+        default: default.is_some_and(|p| same_destination(p, &path)),
         path,
         size,
         state,
@@ -510,7 +511,7 @@ fn is_missing_directory(dir: &Path) -> bool {
     false
 }
 
-fn other_dictionary_names(dir: &Path, distributed: &[String]) -> io::Result<Vec<String>> {
+fn other_dictionaries(dir: &Path, distributed: &[ListRow]) -> io::Result<Vec<(String, PathBuf)>> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound && is_missing_directory(dir) => {
@@ -522,22 +523,54 @@ fn other_dictionary_names(dir: &Path, distributed: &[String]) -> io::Result<Vec<
     let mut others = Vec::new();
     for entry in entries {
         let entry = entry?;
+        let path = entry.path();
         if let Ok(name) = entry.file_name().into_string()
             && let Some(stem) = name.strip_suffix(".hsd")
             && !stem.starts_with('.')
-            && !distributed.iter().any(|n| n == stem)
+            && !distributed
+                .iter()
+                .any(|row| same_destination(&row.path, &path))
         {
-            let metadata = entry
-                .path()
+            let metadata = path
                 .metadata()
                 .map_err(|e| io::Error::new(e.kind(), format!("{name}: {e}")))?;
             if metadata.is_file() {
-                others.push(stem.to_string());
+                others.push((stem.to_string(), path));
             }
         }
     }
     others.sort();
     Ok(others)
+}
+
+fn list_rows(
+    dir: &Path,
+    remote: Option<(&str, &Catalog)>,
+    default: Option<&Path>,
+) -> io::Result<Vec<ListRow>> {
+    // 配布辞書（--remote なら目録の順）の後に、置き場所のほかの *.hsd を名前順で
+    let mut rows = Vec::new();
+    if let Some((label, catalog)) = remote {
+        for entry in &catalog.dictionaries {
+            let path = dir.join(entry.local_file());
+            rows.push(list_row(&entry.name, path, Some((label, entry)), default)?);
+        }
+    } else {
+        for name in hasami::analyzer::DISTRIBUTED_DICTS {
+            let path = dir.join(format!("{name}.hsd"));
+            rows.push(list_row(name, path, None, default)?);
+        }
+    }
+    let others = other_dictionaries(dir, &rows).map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("cannot list dictionaries in {}: {e}", dir.display()),
+        )
+    })?;
+    for (name, path) in others {
+        rows.push(list_row(&name, path, None, default)?);
+    }
+    Ok(rows)
 }
 
 fn cmd_dict_list(args: DictListArgs) -> io::Result<()> {
@@ -555,32 +588,8 @@ fn cmd_dict_list(args: DictListArgs) -> io::Result<()> {
     } else {
         None
     };
-
-    // 配布辞書（--remote なら目録の順）の後に、置き場所のほかの *.hsd を名前順で
-    let mut names: Vec<String> = match &remote {
-        Some(catalog) => catalog
-            .dictionaries
-            .iter()
-            .map(|d| d.name.clone())
-            .collect(),
-        None => hasami::analyzer::DISTRIBUTED_DICTS
-            .iter()
-            .map(|n| n.to_string())
-            .collect(),
-    };
-    let others = other_dictionary_names(&dir, &names).map_err(|e| {
-        io::Error::new(
-            e.kind(),
-            format!("cannot list dictionaries in {}: {e}", dir.display()),
-        )
-    })?;
-    names.extend(others);
-
     let remote = remote.as_ref().map(|catalog| (label.as_str(), catalog));
-    let rows = names
-        .iter()
-        .map(|name| list_row(name, &dir, remote, default.as_deref()))
-        .collect::<io::Result<Vec<_>>>()?;
+    let rows = list_rows(&dir, remote, default.as_deref())?;
 
     if args.json {
         let rows: Vec<serde_json::Value> = rows
@@ -843,6 +852,96 @@ fn display_path(path: &Path) -> String {
 fn is_data_dir(dir: &Path) -> bool {
     let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
     hasami::analyzer::data_dir().is_some_and(|d| absolute(&d) == absolute(dir))
+}
+
+#[test]
+fn dict_list_matches_catalog_by_destination() {
+    let dir = std::env::temp_dir().join(format!("hasami-dict-target-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let custom = dir.join("my.hsd");
+    let usual = dir.join("ipadic.hsd");
+    let mut builder = hasami::dict::DictBuilder::new();
+    builder.add_entry(hasami::DictEntry {
+        surface: "猫".into(),
+        pos: "名詞,一般,*,*".into(),
+        base_form: "猫".into(),
+        ..Default::default()
+    });
+    builder
+        .write_hsd(&custom, &builder.write_options(), |_, _| {})
+        .unwrap();
+    let alone = list_ipadic_catalog(&dir, "my.hsd");
+    std::fs::copy(&custom, &usual).unwrap();
+    let both = list_ipadic_catalog(&dir, "my.hsd");
+    std::fs::remove_file(&custom).unwrap();
+    let ordinary = list_ipadic_catalog(&dir, "ipadic.hsd");
+    let release = list_ipadic_catalog(&dir, "ipadic-26.12.105.hsd");
+    std::fs::remove_file(&usual).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+
+    assert_eq!(alone.len(), 1);
+    assert_eq!(alone[0].path, custom);
+    assert!(alone[0].default);
+    assert_eq!(both.len(), 2);
+    assert_eq!(both[0].name, "ipadic");
+    assert_eq!(both[0].path, custom);
+    assert_eq!(both[0].state, "differs");
+    assert!(!both[0].default);
+    assert_eq!(both[1].name, "ipadic");
+    assert_eq!(both[1].path, usual);
+    assert!(matches!(both[1].state, "ok" | "other-version"));
+    assert!(both[1].default);
+    for rows in [ordinary, release] {
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].path, usual);
+        assert!(rows[0].default);
+    }
+}
+
+#[test]
+fn dict_list_respects_filesystem_case_sensitivity() {
+    let dir = std::env::temp_dir().join(format!("hasami-dict-case-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let upper = dir.join("IPADIC.hsd");
+    let lower = dir.join("ipadic.hsd");
+    std::fs::write(&upper, b"test").unwrap();
+    let ignores_case = lower.is_file();
+    let rows = list_ipadic_catalog(&dir, "ipadic.hsd");
+    let custom = list_ipadic_catalog(&dir, "my.hsd");
+    let default = hasami::analyzer::preferred_dict_in(&dir);
+    let offline = list_rows(&dir, None, default.as_deref()).unwrap();
+    std::fs::remove_file(&upper).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+
+    if ignores_case {
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].default);
+        assert_eq!(offline.len(), hasami::analyzer::DISTRIBUTED_DICTS.len());
+    } else {
+        assert_eq!(rows.len(), 2);
+        assert!(!rows[0].default);
+        assert_eq!(rows[1].path, upper);
+        assert!(rows[1].default);
+        assert_eq!(offline.len(), hasami::analyzer::DISTRIBUTED_DICTS.len() + 1);
+    }
+    assert_eq!(offline.iter().filter(|row| row.default).count(), 1);
+    assert_eq!(custom.len(), 2);
+    assert_eq!(custom[1].path, upper);
+    assert!(custom[1].default);
+}
+
+#[cfg(test)]
+fn list_ipadic_catalog(dir: &Path, file: &str) -> Vec<ListRow> {
+    let mut entry = DistributedDict::new("ipadic", 1, &"0".repeat(64));
+    entry.file = file.to_string();
+    let catalog = Catalog {
+        hasami_version: env!("CARGO_PKG_VERSION").into(),
+        format_version: hasami::hsd::FORMAT_VERSION,
+        recommended: "ipadic".into(),
+        dictionaries: vec![entry],
+    };
+    let default = hasami::analyzer::preferred_dict_in(dir);
+    list_rows(dir, Some(("mirror", &catalog)), default.as_deref()).unwrap()
 }
 
 #[test]
