@@ -367,8 +367,8 @@ fn data_dir_from(var: impl Fn(&str) -> Option<OsString>, windows: bool) -> Optio
 /// 既定の辞書の場所を探す
 ///
 /// 1. 環境変数 `HASAMI_DICT`（辞書ファイルのパス）。設定されていて辞書が無ければ、ほかを探さずにエラー
-/// 2. 置き場所（[`data_dir`]。既定は `~/.local/share/hasami/`）の `*.hsd`。複数あれば推奨順
-///    （ipadic-neologd-sudachi → ipadic-neologd → ipadic → そのほかの名前順）
+/// 2. 置き場所（[`data_dir`]。既定は `~/.local/share/hasami/`）の `*.hsd` から [`preferred_dict_in`] で選ぶ。
+///    複数あれば推奨順（ipadic-neologd-sudachi → ipadic-neologd → ipadic → そのほかの名前順）
 ///
 /// 見つからなければ、探した場所を並べた [`DictError::NotFound`] を返す。
 pub fn default_dict_path() -> Result<PathBuf, DictError> {
@@ -402,7 +402,18 @@ fn find_dict(env_dict: Option<OsString>, dir: Option<PathBuf>) -> Result<PathBuf
     Err(DictError::NotFound(searched))
 }
 
-/// ディレクトリ `dir` の辞書のうち、既定の探索が選ぶもの（配布辞書の推奨順 → そのほかの `*.hsd` の名前順）
+/// 既定の探索と `dict list` で共有する、置き場所のファイルから辞書名を取り出す規則。
+#[doc(hidden)]
+pub fn local_dictionary_name(path: &Path) -> Option<&str> {
+    let file = path.file_name()?.to_str()?;
+    if file.starts_with('.') {
+        return None;
+    }
+    file.strip_suffix(".hsd")
+}
+
+/// ディレクトリ `dir` の辞書のうち、既定の探索が選ぶもの（配布辞書の推奨順 → そのほかの `*.hsd` の名前順）。
+/// 先頭が `.` のファイルと、ファイル名を UTF-8 で表せないものは候補に含めない。
 pub fn preferred_dict_in(dir: &Path) -> Option<PathBuf> {
     if let Some(path) = DISTRIBUTED_DICTS
         .iter()
@@ -411,14 +422,11 @@ pub fn preferred_dict_in(dir: &Path) -> Option<PathBuf> {
     {
         return Some(path);
     }
-    let mut others: Vec<PathBuf> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
+    std::fs::read_dir(dir)
+        .ok()?
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|ext| ext == "hsd") && p.is_file())
-        .collect();
-    others.sort();
-    others.into_iter().next()
+        .filter(|p| local_dictionary_name(p).is_some() && p.is_file())
+        .min()
 }
 
 /// MeCab の IPAdic 形式（品詞 4 項目・活用型・活用形・原形・読み・発音の 9 項目）
@@ -434,16 +442,18 @@ pub fn format_mecab(tokens: &[Token]) -> String {
 pub fn push_mecab(output: &mut String, tokens: &[Token]) {
     for token in tokens {
         output.push_str(&token.surface);
-        output.push('\t');
-        output.push_str(&token.pos);
-        for field in [
+        // 辞書の CSV 書き出しと同じく、4 項目目に含まれるカンマは残す。
+        let mut parts = token.pos.splitn(4, ',');
+        let pos: [&str; 4] = std::array::from_fn(|_| parts.next().unwrap_or_default());
+        let features: [&str; 5] = [
             &token.conj_type,
             &token.conj_form,
             &token.base_form,
             &token.reading,
             &token.pronunciation,
-        ] {
-            output.push(',');
+        ];
+        for (i, field) in pos.into_iter().chain(features).enumerate() {
+            output.push(if i == 0 { '\t' } else { ',' });
             if field.is_empty() {
                 output.push('*');
             } else if field
@@ -667,6 +677,43 @@ mod tests {
     }
 
     #[test]
+    fn test_find_dict_skips_hidden_files_unless_explicit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let hidden = dir.join(".backup.hsd");
+        std::fs::write(&hidden, b"").unwrap();
+        assert!(matches!(
+            find_dict(None, Some(dir.to_path_buf())),
+            Err(DictError::NotFound(_))
+        ));
+        std::fs::write(dir.join("z.hsd"), b"").unwrap();
+        assert_eq!(preferred_dict_in(dir), Some(dir.join("z.hsd")));
+        std::fs::write(dir.join("backup.hsd"), b"").unwrap();
+        assert_eq!(preferred_dict_in(dir), Some(dir.join("backup.hsd")));
+        assert_eq!(
+            find_dict(Some(hidden.clone().into()), Some(dir.to_path_buf())).unwrap(),
+            hidden
+        );
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn test_find_dict_skips_non_utf8_file_names() {
+        #[cfg(unix)]
+        let mut name = {
+            use std::os::unix::ffi::OsStringExt;
+            OsString::from_vec(vec![0xff])
+        };
+        #[cfg(windows)]
+        let mut name = {
+            use std::os::windows::ffi::OsStringExt;
+            OsString::from_wide(&[0xd800])
+        };
+        name.push(".hsd");
+        assert_eq!(local_dictionary_name(Path::new(&name)), None);
+    }
+
+    #[test]
     fn test_find_dict_order_and_errors() {
         let dir = std::env::temp_dir().join(format!("hasami-find-dict-{}", std::process::id()));
         let hasami = dir.join("hasami");
@@ -841,6 +888,41 @@ mod tests {
         assert_eq!(&fields[6], "a,\"b\"");
         assert_eq!(&fields[7], "*");
         assert_eq!(&fields[8], "*");
+    }
+
+    #[test]
+    fn test_format_mecab_pads_and_quotes_pos_columns() {
+        let mut token = make_analyzer().tokenize("猫").remove(0);
+        token.base_form = "ねこ".into();
+        token.pronunciation = "ネコー".into();
+        for (pos, expected) in [
+            ("名詞", ["名詞", "*", "*", "*"]),
+            ("", ["*", "*", "*", "*"]),
+            ("名詞,,動物,", ["名詞", "*", "動物", "*"]),
+            (
+                "\"名詞\",一\r\n般,*,a,\"b\"",
+                ["\"名詞\"", "一\r\n般", "*", "a,\"b\""],
+            ),
+        ] {
+            token.pos = pos.into();
+            let output = format_mecab(std::slice::from_ref(&token));
+            let features = output
+                .strip_prefix("猫\t")
+                .unwrap()
+                .strip_suffix("\nEOS\n")
+                .unwrap();
+            let mut reader = csv::ReaderBuilder::new()
+                .has_headers(false)
+                .from_reader(features.as_bytes());
+            let mut records = reader.records();
+            let fields = records.next().unwrap().unwrap();
+            assert_eq!(fields.len(), 9, "{pos:?}");
+            assert_eq!(fields.iter().take(4).collect::<Vec<_>>(), expected);
+            assert_eq!(&fields[6], "ねこ");
+            assert_eq!(&fields[7], "ネコ");
+            assert_eq!(&fields[8], "ネコー");
+            assert!(records.next().is_none());
+        }
     }
 
     #[test]
