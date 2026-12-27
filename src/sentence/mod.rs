@@ -268,21 +268,27 @@ impl Splitter {
         text: &str,
         breaks: &[usize],
     ) -> Vec<Sentence> {
-        let line_break = |pos| Mark {
-            pos,
-            len: 0,
-            kind: MarkKind::LineBreak,
+        // 例外語・小数点・ASCII の文末記号の判定が指定の改行をまたがないようにする。
+        // 括弧は改行をまたいで対応するので、印の位置を入力全体のバイト位置に戻してから照合する。
+        let line_breaks = self.line_breaks == LineBreaks::Split;
+        let scan = |start, end, marks: &mut Vec<Mark>| {
+            self.scan(&text[start..end], true, line_breaks, |mut mark| {
+                mark.pos += start;
+                marks.push(mark);
+            });
         };
         let mut marks = Vec::new();
-        let mut pending = breaks.iter().copied().peekable();
-        self.scan(text, true, self.line_breaks == LineBreaks::Split, |mark| {
-            // 同じ位置なら、渡された改行（その位置の字の直前）を先に置く
-            while let Some(pos) = pending.next_if(|&pos| pos <= mark.pos) {
-                marks.push(line_break(pos));
-            }
-            marks.push(mark)
-        });
-        marks.extend(pending.map(line_break));
+        let mut offset = 0;
+        for &pos in breaks {
+            scan(offset, pos, &mut marks);
+            marks.push(Mark {
+                pos,
+                len: 0,
+                kind: MarkKind::LineBreak,
+            });
+            offset = pos;
+        }
+        scan(offset, text.len(), &mut marks);
         let brackets = match_brackets(&mut marks);
 
         let mut sentences = Vec::new();
@@ -1795,36 +1801,55 @@ mod tests {
 
     #[test]
     fn test_split_with_breaks_matches_line_break_characters() {
-        // 改行の字を取り除いて位置を渡した分割は、改行の字を残して LineBreaks::Split で分割したのと
-        // 同じ文になる（範囲は取り除いた分だけずれる）
-        let options = SplitOptions {
+        // 括弧の内側では本文にも改行が残るので、それを除いて文・断片と終端の種類を比べる。
+        fn pieces(text: &str, parts: Vec<Sentence>) -> Vec<(String, SentenceEnd, bool)> {
+            parts
+                .into_iter()
+                .map(|s| (text[s.range].replace('\n', ""), s.end, s.embedded_enders))
+                .collect()
+        }
+
+        let lf = Splitter::new(&SplitOptions {
             line_breaks: LineBreaks::Split,
             ..SplitOptions::default()
-        };
+        });
         let splitter = Splitter::default();
         for text in [
             "一行目の途中で\n続く文。二文目\n「括弧の\n内側」の後\n末尾",
             "\n先頭の改行\n\n空行。Yahoo!\nニュース",
             "（開き\n括弧）と\n（閉じ忘れ\n次",
+            "「一行目の途中で\n続く文。二文目」\n「括弧の\n内側。」の後\n末尾",
+            "\n「先頭の改行\n\n空行。」Yahoo!\nニュース",
+            "「休む。\n」と言った。「はい。」\n。",
+            "A\nYahoo!ニュース",
+            "Y\nahoo!ニュース",
+            "3\n．14",
+            "3．\n14",
+            "A!\nB",
+            "A?\n!B",
+            "「A\nYahoo!ニュース」を読む。",
+            "「Y\nahoo!ニュース」を読む。",
+            "「3\n．14」「A!\nB」",
         ] {
-            let expected: Vec<String> = texts_with(text, &options)
-                .into_iter()
-                .map(|s| s.replace('\n', ""))
+            let joined = text.replace('\n', "");
+            let breaks: Vec<_> = text
+                .match_indices('\n')
+                .enumerate()
+                .map(|(n, (pos, _))| pos - n)
                 .collect();
-            let joined: String = text.split('\n').collect();
-            let mut breaks = Vec::new();
-            let mut pos = 0;
-            for line in text.split('\n') {
-                pos += line.len();
-                breaks.push(pos);
-            }
-            breaks.pop();
-            let got: Vec<&str> = splitter
-                .split_with_breaks(&joined, &breaks)
-                .into_iter()
-                .map(|s| &joined[s.range])
-                .collect();
-            assert_eq!(got, expected, "{text:?}");
+            let sentences = splitter.split_with_breaks(&joined, &breaks);
+            let fragments = splitter.split_fragments_with_breaks(&joined, &breaks);
+            assert_fragments_subdivide(&joined, &sentences, &fragments);
+            assert_eq!(
+                pieces(&joined, sentences),
+                pieces(text, lf.split(text)),
+                "文 {text:?}"
+            );
+            assert_eq!(
+                pieces(&joined, fragments),
+                pieces(text, lf.split_fragments(text)),
+                "断片 {text:?}"
+            );
         }
     }
 
@@ -2031,41 +2056,6 @@ mod tests {
             with(text, &["前".len(), text.len(), "前".len()]),
             ["前", "「中。", "中」後"]
         );
-    }
-
-    #[test]
-    fn test_split_fragments_with_breaks_matches_line_break_characters() {
-        // 改行の字を取り除いて位置を渡した断片は、改行の字を残して LineBreaks::Split で分けた断片と
-        // 同じになる（範囲は取り除いた分だけずれる）
-        let options = SplitOptions {
-            line_breaks: LineBreaks::Split,
-            ..SplitOptions::default()
-        };
-        let splitter = Splitter::default();
-        for text in [
-            "「一行目の途中で\n続く文。二文目」\n「括弧の\n内側。」の後\n末尾",
-            "\n「先頭の改行\n\n空行。」Yahoo!\nニュース",
-            "「休む。\n」と言った。「はい。」\n。",
-        ] {
-            let expected: Vec<String> = fragments_with(text, &options)
-                .into_iter()
-                .map(|s| s.replace('\n', ""))
-                .collect();
-            let joined: String = text.split('\n').collect();
-            let mut breaks = Vec::new();
-            let mut pos = 0;
-            for line in text.split('\n') {
-                pos += line.len();
-                breaks.push(pos);
-            }
-            breaks.pop();
-            let got: Vec<&str> = splitter
-                .split_fragments_with_breaks(&joined, &breaks)
-                .into_iter()
-                .map(|s| &joined[s.range])
-                .collect();
-            assert_eq!(got, expected, "{text:?}");
-        }
     }
 
     #[test]
