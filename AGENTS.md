@@ -78,13 +78,16 @@ hasami/
 │   │   ├── rendaku.rs  # 複合語の後ろの要素の連濁のうち、読みだけを補う語（会社・不足）
 │   │   ├── placeholder.rs # 伏せ字の「〇〇」を 1 語にまとめてマルと読む
 │   │   └── context.rs  # 一度の解析で段が共有する文脈（元の入力と絶対位置、引用の範囲の遅延索引、補正した範囲の記録）
-│   ├── numeric.rs      # 最良パスの数詞・助数詞の読み（音便の表、人・日の和語読み）。`analyzer` feature
+│   ├── numeric.rs      # 最良パスの数詞列の走査、識別子の保護、助数詞の読みを補正する順序。`analyzer` feature
 │   │   ├── ascii.rs    # ASCII の数量（小数・桁区切り・単位）の合成と、識別子の保護（AsciiPlan）
+│   │   ├── counter.rs  # 位・助数詞の判定（品詞・表層形・読み・発音）と音便の系列
+│   │   ├── euphony.rs  # 数詞の語尾と助数詞の音便。「何」に続く助数詞にも使う
 │   │   ├── fullwidth.rs # 純全角整数と一文字助数詞の数量合成
 │   │   ├── kanji.rs    # 位を省いた漢数字（万・億・兆を挟む形を含む）と確認済みの二字数量の合成
 │   │   ├── interrogative.rs # 「何」に続く位・助数詞の読み（何百・何本・何分）
 │   │   ├── japanese_boundary.rs # 和文カンマの区切りと年の終端の判定
 │   │   ├── month.rs    # 水平空白を挟む暦月（「3 月」）と「一一月」の読み
+│   │   ├── native.rs   # 人・日・日間・つ・箱・口などの和語読み
 │   │   └── year.rs     # 標準数詞に直結する年の末尾4をヨネンへ補正
 │   ├── analyzer.rs     # 高レベルAPI（Analyzer: Arc<Dictionary> + ワークスペース）、置き場所（data_dir）と既定の探索
 │   ├── download/       # リリースの配布辞書の取得（`download` feature）

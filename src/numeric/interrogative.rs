@@ -8,7 +8,7 @@
 //! 位の「何百」を先に直しておくと、続く助数詞は通常の音便（[`super::apply_counter_readings`]）が
 //! 位の読みから決める（何百本=ナンビャッポン、何千本=ナンゼンボン）。
 
-use super::{Counter, Ending, Numeral, apply_counter_reading, counter, has_reading, set_readings};
+use super::{Counter, Ending, counter, euphony, has_reading, set_readings};
 use crate::anchors::Anchors;
 use crate::lattice::Token;
 use std::ops::Range;
@@ -156,19 +156,11 @@ pub(crate) fn apply(tokens: &mut [Token], protected: &[Range<usize>]) {
             set_readings(next, reading, reading);
         } else if let Some(kind) = kind {
             // 「三」と同じ語形として音便を決める。和語の読み（日・人・つ）は使わない
-            let numeral = Numeral {
-                ending: Ending::Three,
-                tails: &["ナン"],
-                day: None,
-                whole_day: false,
-                person: false,
-                native: None,
-            };
             // 箱（三箱はサンバコ）は表が十箱しか持たないので、ここで補う
             if matches!(kind, Counter::Box) && has_reading(next, &["ハコ"]) {
                 set_readings(next, "バコ", "バコ");
             } else {
-                apply_counter_reading(what, next, kind, &numeral);
+                euphony::apply(what, next, kind, Ending::Three);
             }
         }
     }

@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 mod annual;
 mod ascii;
+mod counter;
+mod euphony;
 mod fullwidth;
 
 #[cfg(test)]
@@ -19,9 +21,11 @@ mod interrogative;
 mod japanese_boundary;
 mod kanji;
 mod month;
+mod native;
 pub(crate) mod units;
 mod year;
 pub(crate) use ascii::{AsciiPlan, apply as apply_ascii_quantities, unit_boundary_after};
+use counter::{Counter, classify as counter};
 pub(crate) use interrogative::{
     apply as apply_interrogative_counters, may_apply as interrogative_counters_may_apply,
 };
@@ -73,46 +77,6 @@ enum Ending {
     Hundred,
     Thousand,
     TenThousand,
-}
-
-#[derive(Clone, Copy)]
-enum Counter {
-    H {
-        plain: &'static str,
-        voiced: &'static str,
-        half: &'static str,
-    },
-    /// 「三拍」は濁音にせず半濁音にする。本・匹・杯・遍とは別の系列。
-    UnvoicedH {
-        plain: char,
-        half: char,
-        three: bool,
-    },
-    VoicedH {
-        plain: char,
-        voiced: char,
-        half: char,
-    },
-    Ken,
-    MetricK,
-    Plain,
-    K,
-    ExtraK,
-    Soft,
-    Step,
-    NativeTs,
-    Mouth,
-    Box,
-    NativePair(&'static str),
-    Minute,
-    MinuteSpan,
-    Hundred,
-    Thousand,
-    Person,
-    Day,
-    DaySpan,
-    Hour,
-    Trillion,
 }
 
 fn pos_has(pos: &str, prefix: &str) -> bool {
@@ -227,248 +191,6 @@ fn has_reading(token: &Token, allowed: &[&str]) -> bool {
     allowed.contains(&token.reading.as_ref()) && allowed.contains(&token.pronunciation.as_ref())
 }
 
-fn known_counter_form(token: &Token, readings: &[&str]) -> bool {
-    token.is_known_base_form() && has_reading(token, readings)
-}
-
-fn counter(token: &Token) -> Option<Counter> {
-    if pos_has(&token.pos, "名詞,数") {
-        return match token.surface.as_ref() {
-            "百" if has_reading(token, &["ヒャク", "ビャク", "ピャク"]) => {
-                Some(Counter::Hundred)
-            }
-            "千" if has_reading(token, &["セン", "ゼン"]) => Some(Counter::Thousand),
-            "兆" if has_reading(token, &["チョウ", "チョー"]) => Some(Counter::Trillion),
-            _ => None,
-        };
-    }
-    let suffix = pos_has(&token.pos, "名詞,接尾,助数詞")
-        || (token.is_known
-            && matches!(token.surface.as_ref(), "都" | "府" | "県")
-            && pos_has(&token.pos, "名詞,接尾,地域"));
-    // 読みが単位として解決済みのSI略号だけを認可し、固有名詞は再解釈しない。
-    if suffix || pos_has(&token.pos, "名詞,一般") {
-        let unit = match token.surface.as_ref() {
-            "kg" | "㎏" | "㌕" => Some(("キログラム", Counter::MetricK)),
-            "km" | "㎞" | "㌖" => Some(("キロメートル", Counter::MetricK)),
-            "㌔" => Some(("キロ", Counter::MetricK)),
-            "cm" | "㎝" => Some(("センチメートル", Counter::Soft)),
-            "㌢" => Some(("センチ", Counter::Soft)),
-            _ => None,
-        };
-        if let Some((reading, kind)) = unit
-            && has_reading(token, &[reading])
-        {
-            return Some(kind);
-        }
-    }
-    // 号はIPAdicで「接尾,一般」。一般の接尾辞を数量へ広げず、この標準形だけ認可する。
-    if token.surface.as_ref() == "号"
-        && pos_has(&token.pos, "名詞,接尾,一般")
-        && has_reading(token, &["ゴウ", "ゴー"])
-    {
-        return Some(Counter::Plain);
-    }
-    // IPAdic の単独の「つ」は文語の助動詞にもなる。数詞に直結した標準形だけを
-    // 後段で和語の助数詞として読む。活用語の後の「つ」には適用しない。
-    if token.surface.as_ref() == "つ"
-        && has_reading(token, &["ツ"])
-        && (suffix
-            || (pos_has(&token.pos, "助動詞")
-                && matches!(token.conj_type.as_ref(), "文語・ツ" | "下二・タ行")
-                && token.conj_form.as_ref() == "基本形"))
-    {
-        return Some(Counter::NativeTs);
-    }
-    // 章見出しでは普通名詞の「章」が選ばれることもある。助数詞と同じ読みを
-    // 持つ形に限り、直結した数詞の後だけで促音化する。
-    if token.surface.as_ref() == "章"
-        && pos_has(&token.pos, "名詞,一般")
-        && has_reading(token, &["ショウ", "ショー"])
-    {
-        return Some(Counter::Soft);
-    }
-    // 世紀は普通名詞、国（コク）は一般の接尾辞で選ばれる。数詞に直結した標準形だけ促音化する
-    // （一世紀・八世紀・十世紀、一国）。
-    if token.surface.as_ref() == "世紀"
-        && pos_has(&token.pos, "名詞,一般")
-        && known_counter_form(token, &["セイキ"])
-    {
-        return Some(Counter::Soft);
-    }
-    if token.surface.as_ref() == "国"
-        && pos_has(&token.pos, "名詞,接尾,一般")
-        && known_counter_form(token, &["コク"])
-    {
-        return Some(Counter::ExtraK);
-    }
-    // 本塁打の数量境界だけを認可し、選択済みの数詞・語頭の読みを変更しない。
-    // 助数詞「本」と同じH音便を適用する根拠は確定していない。
-    if token.surface.as_ref() == "本塁打"
-        && pos_has(&token.pos, "名詞,一般")
-        && known_counter_form(token, &["ホンルイダ", "ボンルイダ", "ポンルイダ"])
-    {
-        return Some(Counter::Plain);
-    }
-    // 回転は一般名詞・サ変接続でも数量を受ける。既知の標準形だけK系列へ渡す。
-    if token.surface.as_ref() == "回転"
-        && (suffix || pos_has(&token.pos, "名詞,一般") || pos_has(&token.pos, "名詞,サ変接続"))
-        && known_counter_form(token, &["カイテン"])
-    {
-        return Some(Counter::K);
-    }
-    // IPAdic では「ぷん」が未知の普通名詞になる。仮名補完済みのこの形だけを許す。
-    if !suffix
-        && !(!token.is_known
-            && token.surface.as_ref() == "ぷん"
-            && pos_has(&token.pos, "名詞,一般")
-            && has_reading(token, &["プン"]))
-    {
-        return None;
-    }
-    let h = |plain, voiced, half| {
-        has_reading(token, &[plain, voiced, half]).then_some(Counter::H {
-            plain,
-            voiced,
-            half,
-        })
-    };
-    let unvoiced_h = |plain: &'static str,
-                      pronunciation: &'static str,
-                      half: &'static str,
-                      half_pronunciation: &'static str| {
-        // 読み・発音の長音差は保ち、ヒョウ/ヒョーを同じ系列として検査する。
-        (has_reading(token, &[plain, pronunciation])
-            || has_reading(token, &[half, half_pronunciation]))
-        .then_some(Counter::UnvoicedH {
-            plain: plain.chars().next().unwrap(),
-            half: half.chars().next().unwrap(),
-            three: true,
-        })
-    };
-    match token.surface.as_ref() {
-        "割" if known_counter_form(token, &["ワリ"]) => Some(Counter::Plain),
-        "代" if known_counter_form(token, &["ダイ"]) => Some(Counter::Plain),
-        "回戦" if known_counter_form(token, &["カイセン"]) => Some(Counter::K),
-        "本" => h("ホン", "ボン", "ポン"),
-        "杯" => h("ハイ", "バイ", "パイ"),
-        "匹" => h("ヒキ", "ビキ", "ピキ"),
-        "遍" if has_reading(token, &["ヘン", "ベン", "ペン"]) => Some(Counter::VoicedH {
-            plain: 'ヘ',
-            voiced: 'ベ',
-            half: 'ペ',
-        }),
-        "拍" | "泊" => unvoiced_h("ハク", "ハク", "パク", "パク"),
-        "票" => unvoiced_h("ヒョウ", "ヒョー", "ピョウ", "ピョー"),
-        // 三俵にはビョウ/ピョウが併存する。既に選ばれたB/Pは上書きしない。
-        "俵" if has_reading(token, &["ヒョウ", "ヒョー"]) => Some(Counter::VoicedH {
-            plain: 'ヒ',
-            voiced: 'ビ',
-            half: 'ピ',
-        }),
-        "発" => unvoiced_h("ハツ", "ハツ", "パツ", "パツ"),
-        "筆" => unvoiced_h("ヒツ", "ヒツ", "ピツ", "ピツ"),
-        "品" => unvoiced_h("ヒン", "ヒン", "ピン", "ピン"),
-        "波" => unvoiced_h("ハ", "ハ", "パ", "パ"),
-        "敗" => unvoiced_h("ハイ", "ハイ", "パイ", "パイ"),
-        "服" if has_reading(token, &["フク", "プク"]) => Some(Counter::UnvoicedH {
-            plain: 'フ',
-            half: 'プ',
-            three: false,
-        }),
-        "篇" | "編" if has_reading(token, &["ヘン", "ペン"]) => Some(Counter::UnvoicedH {
-            plain: 'ヘ',
-            half: 'ペ',
-            three: false,
-        }),
-        "府" => unvoiced_h("フ", "フ", "プ", "プ"),
-        // 図形の辺。一辺・三辺・六辺・八辺・十辺はペン
-        "辺" if known_counter_form(token, &["ヘン", "ペン"]) => {
-            unvoiced_h("ヘン", "ヘン", "ペン", "ペン")
-        }
-        "都" if has_reading(token, &["ト"]) => Some(Counter::Soft),
-        "県" if has_reading(token, &["ケン"]) => Some(Counter::ExtraK),
-        "軒" if has_reading(token, &["ケン"]) => Some(Counter::Ken),
-        "校" if has_reading(token, &["コウ", "コー"]) => Some(Counter::ExtraK),
-        "巻" if has_reading(token, &["カン"]) => Some(Counter::ExtraK),
-        "課" if has_reading(token, &["カ"]) => Some(Counter::ExtraK),
-        "機" if has_reading(token, &["キ"]) => Some(Counter::ExtraK),
-        "石" if has_reading(token, &["コク"]) => Some(Counter::ExtraK),
-        "か所" | "箇所" | "ヶ所" | "カ所" | "ヵ所" if has_reading(token, &["カショ"]) => {
-            Some(Counter::ExtraK)
-        }
-        "回" if has_reading(token, &["カイ"]) => Some(Counter::K),
-        "個" if has_reading(token, &["コ"]) => Some(Counter::K),
-        "句" if has_reading(token, &["ク"]) => Some(Counter::ExtraK),
-        "級" if has_reading(token, &["キュウ", "キュー"]) => Some(Counter::ExtraK),
-        "件" if has_reading(token, &["ケン"]) => Some(Counter::ExtraK),
-        "期" if has_reading(token, &["キ"]) => Some(Counter::ExtraK),
-        "曲" if has_reading(token, &["キョク"]) => Some(Counter::ExtraK),
-        "階" if has_reading(token, &["カイ"]) => Some(Counter::ExtraK),
-        "項" if known_counter_form(token, &["コウ", "コー"]) => Some(Counter::ExtraK),
-        "球" if known_counter_form(token, &["キュウ", "キュー"]) => Some(Counter::ExtraK),
-        "戸" if known_counter_form(token, &["コ"]) => Some(Counter::ExtraK),
-        "か月" | "カ月" | "ヶ月" | "ヵ月" if has_reading(token, &["カゲツ"]) => {
-            Some(Counter::ExtraK)
-        }
-        "点" if has_reading(token, &["テン"]) => Some(Counter::Soft),
-        "通" if has_reading(token, &["ツウ", "ツー"]) => Some(Counter::Soft),
-        "冊" | "刷" if has_reading(token, &["サツ"]) => Some(Counter::Soft),
-        "週" if has_reading(token, &["シュウ", "シュー"]) => Some(Counter::Soft),
-        "週間" if has_reading(token, &["シュウカン", "シューカン"]) => {
-            Some(Counter::Soft)
-        }
-        "周" if known_counter_form(token, &["シュウ", "シュー"]) => Some(Counter::Soft),
-        "周年" if known_counter_form(token, &["シュウネン", "シューネン"]) => {
-            Some(Counter::Soft)
-        }
-        "周忌" if known_counter_form(token, &["シュウキ", "シューキ"]) => {
-            Some(Counter::Soft)
-        }
-        "社" if known_counter_form(token, &["シャ"]) => Some(Counter::Soft),
-        "種" if known_counter_form(token, &["シュ"]) => Some(Counter::Soft),
-        "章" if has_reading(token, &["ショウ", "ショー"]) => Some(Counter::Soft),
-        "節" if has_reading(token, &["セツ"]) => Some(Counter::Soft),
-        "頭" if has_reading(token, &["トウ", "トー"]) => Some(Counter::Soft),
-        "着" if has_reading(token, &["チャク"]) => Some(Counter::Soft),
-        "手" if known_counter_form(token, &["テ"]) => Some(Counter::Soft),
-        "足" if has_reading(token, &["ソク"]) => Some(Counter::Soft),
-        "歳" | "才" if has_reading(token, &["サイ"]) => Some(Counter::Soft),
-        "歳児" if known_counter_form(token, &["サイジ"]) => Some(Counter::Soft),
-        "棟" if has_reading(token, &["トウ", "トー"]) => Some(Counter::Soft),
-        "体" if has_reading(token, &["タイ"]) => Some(Counter::Soft),
-        "束" if has_reading(token, &["ソク"]) => Some(Counter::Soft),
-        "隻" | "席" | "石" if has_reading(token, &["セキ"]) => Some(Counter::Soft),
-        "勝" if has_reading(token, &["ショウ", "ショー"]) => Some(Counter::Soft),
-        "戦" if has_reading(token, &["セン"]) => Some(Counter::Soft),
-        "尺" if has_reading(token, &["シャク"]) => Some(Counter::Soft),
-        "寸" if has_reading(token, &["スン"]) => Some(Counter::Soft),
-        "センチ" | "センチメートル" if has_reading(token, &[token.surface.as_ref()]) => {
-            Some(Counter::Soft)
-        }
-        "キロ" | "キログラム" | "キロメートル" if has_reading(token, &[token.surface.as_ref()]) => {
-            Some(Counter::MetricK)
-        }
-        "箱" if has_reading(token, &["ハコ", "バコ", "パコ"]) => Some(Counter::Box),
-        "皿" if has_reading(token, &["サラ"]) => Some(Counter::NativePair("サラ")),
-        "束" if has_reading(token, &["タバ"]) => Some(Counter::NativePair("タバ")),
-        "歩" if has_reading(token, &["ホ", "ポ"]) => Some(Counter::Step),
-        "口" if has_reading(token, &["クチ", "グチ"]) => Some(Counter::Mouth),
-        "分" | "ぷん" if has_reading(token, &["フン", "プン"]) => Some(Counter::Minute),
-        "分間" if known_counter_form(token, &["フンカン", "プンカン"]) => {
-            Some(Counter::MinuteSpan)
-        }
-        "人" if has_reading(token, &["ニン", "リ"]) => Some(Counter::Person),
-        "日" if has_reading(token, &["ニチ", "カ"]) => Some(Counter::Day),
-        "日間" if token.is_known && has_reading(token, &["ニチカン"]) => {
-            Some(Counter::DaySpan)
-        }
-        "時" if has_reading(token, &["ジ"]) => Some(Counter::Hour),
-        "時間" if has_reading(token, &["ジカン"]) => Some(Counter::Hour),
-        _ => None,
-    }
-}
-
 fn set_readings(token: &mut Token, reading: &str, pronunciation: &str) {
     if token.reading.as_ref() != reading {
         token.reading = Arc::from(reading);
@@ -479,44 +201,6 @@ fn set_readings(token: &mut Token, reading: &str, pronunciation: &str) {
         } else {
             Arc::from(pronunciation)
         };
-    }
-}
-
-/// 確認済みのH/P系列の頭だけを替え、票のヒョウ/ヒョー等の長音を保持する。
-fn set_initial(token: &mut Token, initial: char) {
-    let replace = |s: &str| {
-        let first = s.chars().next().unwrap();
-        if first == initial {
-            s.to_owned()
-        } else {
-            format!("{initial}{}", &s[first.len_utf8()..])
-        }
-    };
-    set_readings(
-        token,
-        &replace(&token.reading),
-        &replace(&token.pronunciation),
-    );
-}
-
-fn apply_initial_h(
-    number: &mut Token,
-    suffix: &mut Token,
-    ending: Ending,
-    plain: char,
-    three: char,
-    half: char,
-) {
-    match ending {
-        Ending::One | Ending::Six | Ending::Eight | Ending::Ten | Ending::Hundred => {
-            if geminate(number, ending) {
-                set_initial(suffix, half);
-            }
-        }
-        Ending::Three => set_initial(suffix, three),
-        // 四拍・四票のH/Pや、未確認の千/万の選択は保持する。
-        Ending::Four | Ending::Thousand | Ending::TenThousand => {}
-        _ => set_initial(suffix, plain),
     }
 }
 
@@ -670,148 +354,12 @@ fn standard_kanji_readings(surface: &str, mut reading: &str, mut pronunciation: 
     reading.is_empty() && pronunciation.is_empty()
 }
 
-fn geminate(token: &mut Token, e: Ending) -> bool {
-    if token.reading.ends_with('ッ') && token.pronunciation.ends_with('ッ') {
-        return true;
-    }
-    let replacement = match e {
-        Ending::One => "イッ",
-        Ending::Six => "ロッ",
-        Ending::Eight => "ハッ",
-        Ending::Ten => "ジュッ",
-        Ending::Hundred => {
-            // 三百本・六百本では、先に補正したビャク・ピャクの頭音を保持する。
-            return replace_tail(token, &["ク"], "ッ", "ッ");
-        }
-        _ => return false,
-    };
-    replace_tail(token, number_tails(e), replacement, replacement)
-}
-
 fn after_decimal(tokens: &[Token], start: usize) -> bool {
     start >= 2
         && matches!(tokens[start - 1].surface.as_ref(), "." | "．" | "点")
         && tokens[start - 2].end == tokens[start - 1].start
         && tokens[start - 1].end == tokens[start].start
         && is_numeral(&tokens[start - 2])
-}
-
-/// 和語の対象になる小さい数の標準形。全体と各トークンを照合し、別読みの接頭部も守る。
-fn small_readings(value: u64) -> &'static [&'static str] {
-    match value {
-        0 => &["ゼロ", "レイ"],
-        1 => &["イチ"],
-        2 => &["ニ"],
-        3 => &["サン"],
-        4 => &["ヨン", "シ"],
-        5 => &["ゴ"],
-        6 => &["ロク"],
-        7 => &["ナナ", "シチ"],
-        8 => &["ハチ"],
-        9 => &["キュウ", "キュー", "ク"],
-        10 => &["ジュウ", "ジュー"],
-        14 => &["ジュウヨン", "ジュウシ", "ジューヨン", "ジューシ"],
-        20 => &["ニジュウ", "ニジュー"],
-        24 => &["ニジュウヨン", "ニジュウシ", "ニジューヨン", "ニジューシ"],
-        _ => &[],
-    }
-}
-
-fn standard_native_run(tokens: &[Token], value: u64) -> bool {
-    if !tokens.iter().all(|t| {
-        numeral_value(std::iter::once(t.surface.as_ref()))
-            .is_some_and(|n| has_reading(t, small_readings(n)))
-    }) {
-        return false;
-    }
-    let reading: String = tokens.iter().map(|t| t.reading.as_ref()).collect();
-    let pronunciation: String = tokens.iter().map(|t| t.pronunciation.as_ref()).collect();
-    let allowed = small_readings(value);
-    allowed.contains(&reading.as_str()) && allowed.contains(&pronunciation.as_str())
-}
-
-fn native_day(tokens: &[Token], start: usize, end: usize) -> Option<(&'static str, &'static str)> {
-    let run = &tokens[start..end];
-    let value = numeral_value(run.iter().map(|t| t.surface.as_ref()))?;
-    if !standard_native_run(run, value) {
-        return None;
-    }
-    if value == 20 {
-        // 二/十へ分割したままハツを語尾へ配分すると「ニハツカ」になる。
-        if run.len() != 1
-            || !match run[0].surface.as_ref() {
-                "20" => true,
-                // global planで識別子を除外した合成済み数詞だけを認可する。
-                "二十" => !run[0].is_known,
-                // 全入力で認可した全角数量の合成markerだけを、二十日と同様に読む。
-                "２０" => !run[0].is_known && run[0].base_form == run[0].surface,
-                _ => false,
-            }
-        {
-            return None;
-        }
-        if adjacent_identifier_or_ordinal(tokens, start, end) {
-            return None;
-        }
-        return Some(("ハツ", "ハツ"));
-    }
-    // 位のない「1 / 4」はまだ位取りの読みではない。十四・二十四は十を含む列に限定する。
-    if run.len() != 1 && !run.iter().any(|t| t.surface.contains('十')) {
-        return None;
-    }
-    if value <= 10 {
-        let last = run.last()?;
-        if !has_reading(last, number_tails(ending(&last.surface)?)) {
-            return None;
-        }
-    }
-    Some(match value {
-        2 => ("フツ", "フツ"),
-        3 => ("ミッ", "ミッ"),
-        4 | 14 | 24 => ("ヨッ", "ヨッ"),
-        5 => ("イツ", "イツ"),
-        6 => ("ムイ", "ムイ"),
-        7 => ("ナノ", "ナノ"),
-        8 => ("ヨウ", "ヨー"),
-        9 => ("ココノ", "ココノ"),
-        10 if run
-            .last()
-            .is_some_and(|t| ending(&t.surface) == Some(Ending::Ten)) =>
-        {
-            ("トオ", "トー")
-        }
-        _ => return None,
-    })
-}
-
-fn native_day_span(
-    tokens: &[Token],
-    start: usize,
-    end: usize,
-) -> Option<(&'static str, &'static str)> {
-    // 日間は新しい系列なので、既存の日の一桁読みより保守的に識別子と序数を保護する。
-    if adjacent_identifier_or_ordinal(tokens, start, end) {
-        return None;
-    }
-    native_day(tokens, start, end)
-}
-
-/// 数詞列の直前の語が隣接する識別子か「第」か、助数詞の直後の語が隣接する識別子か
-///
-/// `start` は数詞列の先頭、`counter` は助数詞（日・日間）の位置。識別子は英字（ASCII・全角）か
-/// ASCII の `_` を含む語。型番・変数名・序数の一部を、暦日や日数の和語の読みにしない。
-fn adjacent_identifier_or_ordinal(tokens: &[Token], start: usize, counter: usize) -> bool {
-    let identifier = |t: &Token| {
-        t.surface
-            .chars()
-            .any(|c| c.is_ascii_alphabetic() || matches!(c, 'Ａ'..='Ｚ' | 'ａ'..='ｚ' | '_'))
-    };
-    start.checked_sub(1).is_some_and(|i| {
-        tokens[i].end == tokens[start].start
-            && (identifier(&tokens[i]) || tokens[i].surface.as_ref() == "第")
-    }) || tokens
-        .get(counter + 1)
-        .is_some_and(|t| tokens[counter].end == t.start && identifier(t))
 }
 
 fn ten_minutes(tokens: &mut [Token], i: usize) {
@@ -898,150 +446,92 @@ impl NumeralRun {
     }
 }
 
-/// 音便を決めるために、助数詞の直前の数詞から取り出した情報
-struct Numeral {
-    /// 数詞の語形
-    ending: Ending,
-    /// その語形が取り得る読みの語尾
-    tails: &'static [&'static str],
-    /// 日の和語読み（読み, 発音）。和語読みにしないときは `None`
-    day: Option<(&'static str, &'static str)>,
-    /// 二十日だけは数詞の語尾でなく、単一数詞の全体をハツへ替える。
-    whole_day: bool,
-    /// 人の和語読み（一人・二人）にできるか
-    person: bool,
-    /// 「つ」と「口」の和語読み。数詞が一つの標準形のときだけ使う。
-    native: Option<&'static str>,
-}
-
-fn native_counter_prefix(counter: Counter, value: u64) -> Option<&'static str> {
-    match (counter, value) {
-        (Counter::NativeTs | Counter::Mouth | Counter::Box | Counter::NativePair(_), 1) => {
-            Some("ヒト")
+/// 識別子の中では、従来から単桁にも適用していた読みだけを残す。
+fn allows_protected_number(counter: Counter, surface: &str, numbers: &[Token]) -> bool {
+    match counter {
+        Counter::H { .. }
+        | Counter::Minute
+        | Counter::Hundred
+        | Counter::Thousand
+        | Counter::Person
+        | Counter::Hour => true,
+        // 「回転」「回戦」などの複合語には広げない。
+        Counter::K => matches!(surface, "回" | "個"),
+        // 「二十日」の和語読みは字幅にかかわらず保護する。
+        Counter::Day => {
+            !matches!(numbers, [n] if numeral_value(std::iter::once(n.surface.as_ref())) == Some(20))
         }
-        (Counter::NativeTs | Counter::Mouth | Counter::Box | Counter::NativePair(_), 2) => {
-            Some("フタ")
-        }
-        (Counter::NativeTs, 3) => Some("ミッ"),
-        (Counter::NativeTs, 4) => Some("ヨッ"),
-        (Counter::NativeTs, 5) => Some("イツ"),
-        (Counter::NativeTs, 6) => Some("ムッ"),
-        (Counter::NativeTs, 7) => Some("ナナ"),
-        (Counter::NativeTs, 8) => Some("ヤッ"),
-        (Counter::NativeTs, 9) => Some("ココノ"),
-        _ => None,
+        _ => false,
     }
 }
 
-/// 助数詞 `tokens[i]` の読みを直せる数詞列かを判定し、音便に使う情報を返す
-///
-/// 小数部の数詞、読みが IPAdic の標準形でない数詞、ASCII の複数桁で保護された数詞は直さない。
-fn numeral_before_counter(
+fn joined_readings(tokens: &[Token]) -> (String, String) {
+    let reading = tokens.iter().map(|t| t.reading.as_ref()).collect();
+    let pronunciation = tokens.iter().map(|t| t.pronunciation.as_ref()).collect();
+    (reading, pronunciation)
+}
+
+/// 「手」の前では表層形と原形の値が一致し、数詞列全体に位取りの読みが付いていることを確かめる。
+fn standard_move_count(numbers: &[Token], run: &NumeralRun) -> bool {
+    let value = |s: &str| ascii::integer_value(s).or_else(|| numeral_value(std::iter::once(s)));
+    let raw: String = numbers.iter().map(|t| t.surface.as_ref()).collect();
+    if !(run.ascii || run.kanji || raw.chars().all(|c| matches!(c, '０'..='９'))) {
+        return false;
+    }
+    if !numbers.iter().all(|t| {
+        t.is_uninflected() && value(&t.surface).is_some_and(|n| value(&t.base_form) == Some(n))
+    }) {
+        return false;
+    }
+    let Some(count) = value(&raw) else {
+        return false;
+    };
+    let (reading, pronunciation) = joined_readings(numbers);
+    ascii::standard_readings(&count.to_string(), &reading, &pronunciation)
+}
+
+/// 二八には十六歳の語彙義がある。値を解釈しないまま八歳の促音だけを足さない。
+fn ambiguous_age(numbers: &[Token]) -> bool {
+    if !numbers
+        .iter()
+        .flat_map(|t| t.surface.chars())
+        .eq("二八".chars())
+    {
+        return false;
+    }
+    let (reading, pronunciation) = joined_readings(numbers);
+    !kanji::standard_readings("二八", &reading, &pronunciation)
+}
+
+/// 数詞列全体の条件と、助数詞の直前の数詞の読み・発音を確かめる。
+fn ending_before_counter(
     tokens: &[Token],
     run: &NumeralRun,
     i: usize,
     counter: Counter,
     previous_protected: bool,
-) -> Option<Numeral> {
-    // 新しい複合助数詞は単桁でも既存の識別子保護を尊重する。
-    // 従来K・H系列の単桁読みを保つ扱いを、新しい複合語へ広げない。
-    if matches!(
-        tokens[i].surface.as_ref(),
-        "歳児" | "回転" | "回戦" | "本塁打"
-    ) && run.protected
-    {
+) -> Option<Ending> {
+    let numbers = &tokens[run.start..i];
+    let surface = tokens[i].surface.as_ref();
+    if run.protected && !allows_protected_number(counter, surface, numbers) {
         return None;
     }
-    // 兆の新しい促音化は、保護されていない純ASCIIまたは純漢数字の列だけに適用する。
-    if matches!(counter, Counter::Trillion) && (run.protected || !(run.ascii || run.kanji)) {
+    // 兆の促音化は純 ASCII または純漢数字の列だけに適用する。
+    if matches!(counter, Counter::Trillion) && !(run.ascii || run.kanji) {
         return None;
     }
-    if matches!(
-        counter,
-        Counter::ExtraK
-            | Counter::Soft
-            | Counter::Step
-            | Counter::NativeTs
-            | Counter::Mouth
-            | Counter::UnvoicedH { .. }
-            | Counter::VoicedH { .. }
-            | Counter::Ken
-            | Counter::MetricK
-            | Counter::Plain
-            | Counter::Box
-            | Counter::NativePair(_)
-            | Counter::DaySpan
-            | Counter::MinuteSpan
-    ) && run.protected
-    {
-        return None;
-    }
-    // 新しい二十日の和語読みは、既存のID保護を全字幅で尊重する。
-    if matches!(counter, Counter::Day)
-        && run.protected
-        && i - run.start == 1
-        && numeral_value(std::iter::once(tokens[i - 1].surface.as_ref())) == Some(20)
-    {
-        return None;
-    }
-    if after_decimal(tokens, run.start) {
-        return None;
-    }
-
-    if tokens[i].surface.as_ref() == "手" {
-        // 未解釈の桁列や概数は、末尾一字だけ音便化しない。
-        // ASCII合成済み数詞と、位を含む標準漢数字の読みだけ共通規則へ渡す。
-        let source = &tokens[run.start..i];
-        let raw: String = source.iter().map(|t| t.surface.as_ref()).collect();
-        if !(run.ascii || run.kanji || raw.chars().all(|c| matches!(c, '０'..='９')))
-            || !source.iter().all(|t| {
-                let surface_value = ascii::integer_value(&t.surface)
-                    .or_else(|| numeral_value(std::iter::once(t.surface.as_ref())));
-                let base_value = ascii::integer_value(&t.base_form)
-                    .or_else(|| numeral_value(std::iter::once(t.base_form.as_ref())));
-                t.is_uninflected() && surface_value.is_some() && surface_value == base_value
-            })
-        {
-            return None;
-        }
-        let value =
-            ascii::integer_value(&raw).or_else(|| numeral_value(std::iter::once(raw.as_str())))?;
-        let reading: String = source.iter().map(|t| t.reading.as_ref()).collect();
-        let pronunciation: String = source.iter().map(|t| t.pronunciation.as_ref()).collect();
-        if !ascii::standard_readings(&value.to_string(), &reading, &pronunciation) {
-            return None;
-        }
-    }
-
-    if matches!(tokens[i].surface.as_ref(), "歳" | "才") {
-        let raw: String = tokens[run.start..i]
-            .iter()
-            .map(|t| t.surface.as_ref())
-            .collect();
-        // 二八には十六歳の語彙義がある。値を解釈しないまま八歳の促音だけを足さない。
-        if raw == "二八"
-            && !kanji::standard_readings(
-                &raw,
-                &tokens[run.start..i]
-                    .iter()
-                    .map(|t| t.reading.as_ref())
-                    .collect::<String>(),
-                &tokens[run.start..i]
-                    .iter()
-                    .map(|t| t.pronunciation.as_ref())
-                    .collect::<String>(),
-            )
-        {
-            return None;
-        }
+    match surface {
+        "手" if !standard_move_count(numbers, run) => return None,
+        "歳" | "才" if ambiguous_age(numbers) => return None,
+        _ => {}
     }
     let number = &tokens[i - 1];
-    let ending = ending(&number.surface)?;
-    let tails = number_tails(ending);
-    // 既存の1桁数字の音便は保ち、新たな複数字の補正だけを保護する。
+    // 保護範囲と重なる複数桁の ASCII 数詞には従来の単桁の音便も適用しない。
     if number.surface.is_ascii() && number.surface.len() > 1 && previous_protected {
         return None;
     }
+    let ending = ending(&number.surface)?;
+    let tails = number_tails(ending);
     if !standard_number_readings(number, tails) {
         return None;
     }
@@ -1050,272 +540,7 @@ fn numeral_before_counter(
     {
         return None;
     }
-    let day = match counter {
-        Counter::Day => native_day(tokens, run.start, i),
-        Counter::DaySpan => native_day_span(tokens, run.start, i),
-        _ => None,
-    };
-    let whole_day = day.is_some()
-        && i - run.start == 1
-        && numeral_value(std::iter::once(number.surface.as_ref())) == Some(20);
-    let person = matches!(counter, Counter::Person)
-        && i - run.start == 1
-        && has_reading(number, tails)
-        && matches!(
-            numeral_value(std::iter::once(number.surface.as_ref())),
-            Some(1 | 2)
-        );
-    let native = if matches!(
-        counter,
-        Counter::NativeTs | Counter::Mouth | Counter::Box | Counter::NativePair(_)
-    ) && i - run.start == 1
-        && !run.start.checked_sub(1).is_some_and(|j| {
-            tokens[j].end == tokens[run.start].start
-                && tokens[j].surface.as_ref() == "第"
-                && pos_has(&tokens[j].pos, "接頭詞,数接続")
-        }) {
-        numeral_value(std::iter::once(number.surface.as_ref()))
-            .filter(|&value| standard_native_run(&tokens[run.start..i], value))
-            .and_then(|value| native_counter_prefix(counter, value))
-    } else {
-        None
-    };
-    Some(Numeral {
-        ending,
-        tails,
-        day,
-        whole_day,
-        person,
-        native,
-    })
-}
-
-/// 数詞 `number` と助数詞 `suffix` の読みを、助数詞の種類と数詞の語形で決まる音便にそろえる
-fn apply_counter_reading(
-    number: &mut Token,
-    suffix: &mut Token,
-    counter: Counter,
-    numeral: &Numeral,
-) {
-    let &Numeral {
-        ending: e,
-        tails,
-        day,
-        whole_day,
-        person,
-        native,
-    } = numeral;
-    match counter {
-        Counter::H {
-            plain,
-            voiced,
-            half,
-        } => match e {
-            Ending::One | Ending::Six | Ending::Eight | Ending::Ten | Ending::Hundred => {
-                if geminate(number, e) {
-                    set_readings(suffix, half, half);
-                }
-            }
-            Ending::Three | Ending::Thousand | Ending::TenThousand => {
-                set_readings(suffix, voiced, voiced)
-            }
-            _ => set_readings(suffix, plain, plain),
-        },
-        Counter::K | Counter::ExtraK => {
-            geminate(number, e);
-        }
-        Counter::UnvoicedH { plain, half, three } => {
-            // 万票の放送用表と「千・万は三と同様」の規則から、この末尾だけBを選ぶ。
-            if suffix.surface.as_ref() == "票"
-                && matches!(e, Ending::Thousand | Ending::TenThousand)
-                && has_reading(suffix, &["ヒョウ", "ヒョー"])
-            {
-                set_initial(suffix, 'ビ');
-            } else if matches!(e, Ending::Thousand | Ending::TenThousand) {
-                // 三の系列が確認できた語だけ延長し、元のB/P異読は保持する。
-                if three
-                    && suffix.reading.starts_with(plain)
-                    && suffix.pronunciation.starts_with(plain)
-                {
-                    set_initial(suffix, half);
-                }
-            } else if e != Ending::Three || three {
-                apply_initial_h(number, suffix, e, plain, half, half);
-            }
-        }
-        Counter::VoicedH {
-            plain,
-            voiced,
-            half,
-        } => {
-            if matches!(e, Ending::Three | Ending::Thousand | Ending::TenThousand) {
-                if suffix.reading.starts_with(plain) && suffix.pronunciation.starts_with(plain) {
-                    set_initial(suffix, voiced);
-                }
-            } else {
-                apply_initial_h(number, suffix, e, plain, voiced, half);
-            }
-        }
-        Counter::Ken => {
-            if e == Ending::Three {
-                set_readings(suffix, "ゲン", "ゲン");
-            } else {
-                geminate(number, e);
-            }
-        }
-        Counter::MetricK => {
-            // 一キロはイチ、八キロはハチ/ハッが併存。確実な六・十・百だけ補う。
-            if matches!(e, Ending::Six | Ending::Ten | Ending::Hundred) {
-                geminate(number, e);
-            }
-        }
-        Counter::Plain => {}
-        Counter::Soft => {
-            if matches!(e, Ending::One | Ending::Eight | Ending::Ten) {
-                geminate(number, e);
-            }
-        }
-        Counter::Step => match e {
-            Ending::One | Ending::Six | Ending::Eight | Ending::Ten | Ending::Hundred => {
-                if geminate(number, e) {
-                    set_readings(suffix, "ポ", "ポ");
-                }
-            }
-            Ending::Three | Ending::Thousand | Ending::TenThousand => {
-                set_readings(suffix, "ポ", "ポ");
-            }
-            _ => set_readings(suffix, "ホ", "ホ"),
-        },
-        Counter::NativeTs | Counter::Mouth => {
-            if let Some(prefix) = native {
-                set_readings(number, prefix, prefix);
-                let tail = if matches!(counter, Counter::NativeTs) {
-                    "ツ"
-                } else {
-                    "クチ"
-                };
-                set_readings(suffix, tail, tail);
-            }
-        }
-        Counter::Box => {
-            if let Some(prefix) = native {
-                set_readings(number, prefix, prefix);
-                set_readings(suffix, "ハコ", "ハコ");
-            } else if e == Ending::Ten && geminate(number, e) {
-                // 六・八にはハコ/パコの併存がある。ここでは十箱だけを補う。
-                set_readings(suffix, "パコ", "パコ");
-            }
-        }
-        Counter::NativePair(tail) => {
-            if let Some(prefix) = native {
-                set_readings(number, prefix, prefix);
-                set_readings(suffix, tail, tail);
-            }
-        }
-        Counter::MinuteSpan => {
-            let half = match e {
-                Ending::One | Ending::Six | Ending::Eight | Ending::Ten | Ending::Hundred => {
-                    geminate(number, e)
-                }
-                Ending::Three | Ending::Four | Ending::Thousand | Ending::TenThousand => true,
-                _ => false,
-            };
-            set_readings(
-                suffix,
-                if half { "プンカン" } else { "フンカン" },
-                if half { "プンカン" } else { "フンカン" },
-            );
-        }
-        Counter::Minute => match e {
-            Ending::One | Ending::Six | Ending::Eight | Ending::Ten | Ending::Hundred => {
-                if geminate(number, e) {
-                    set_readings(suffix, "プン", "プン");
-                }
-            }
-            Ending::Three | Ending::Four | Ending::Thousand | Ending::TenThousand => {
-                set_readings(suffix, "プン", "プン")
-            }
-            _ if suffix.surface.as_ref() == "分" => set_readings(suffix, "フン", "フン"),
-            _ => {}
-        },
-        Counter::Hundred => match e {
-            Ending::Three => set_readings(suffix, "ビャク", "ビャク"),
-            Ending::Six | Ending::Eight if geminate(number, e) => {
-                set_readings(suffix, "ピャク", "ピャク");
-            }
-            _ => set_readings(suffix, "ヒャク", "ヒャク"),
-        },
-        Counter::Thousand => match e {
-            Ending::Three => set_readings(suffix, "ゼン", "ゼン"),
-            Ending::One | Ending::Eight | Ending::Ten => {
-                if geminate(number, e) {
-                    set_readings(suffix, "セン", "セン");
-                }
-            }
-            _ => set_readings(suffix, "セン", "セン"),
-        },
-        Counter::Trillion => {
-            if matches!(e, Ending::One | Ending::Eight | Ending::Ten) {
-                geminate(number, e);
-            }
-        }
-        Counter::Person => {
-            if person {
-                let r = if e == Ending::One { "ヒト" } else { "フタ" };
-                if replace_tail(number, tails, r, r) {
-                    set_readings(suffix, "リ", "リ");
-                }
-            } else if e == Ending::Four {
-                replace_tail(number, tails, "ヨ", "ヨ");
-                set_readings(suffix, "ニン", "ニン");
-            } else {
-                set_readings(suffix, "ニン", "ニン");
-            }
-        }
-        Counter::Day => {
-            if let Some((r, p)) = day {
-                if whole_day {
-                    set_readings(number, r, p);
-                    set_readings(suffix, "カ", "カ");
-                } else if replace_tail(number, tails, r, p) {
-                    set_readings(suffix, "カ", "カ");
-                }
-            } else {
-                let ordinary = match e {
-                    Ending::Seven => Some("シチ"),
-                    Ending::Nine => Some("ク"),
-                    _ => None,
-                };
-                if let Some(r) = ordinary {
-                    replace_tail(number, tails, r, r);
-                }
-                set_readings(suffix, "ニチ", "ニチ");
-            }
-        }
-        Counter::DaySpan => {
-            // 日間を一語にした辞書でも、日の確定済みの和語読みだけを再利用する。
-            // 一日間や十七日間など、native_dayの対象外には普通読みの補正もしない。
-            if let Some((r, p)) = day {
-                if whole_day {
-                    set_readings(number, r, p);
-                    set_readings(suffix, "カカン", "カカン");
-                } else if replace_tail(number, tails, r, p) {
-                    set_readings(suffix, "カカン", "カカン");
-                }
-            }
-        }
-        Counter::Hour => {
-            let r = match e {
-                Ending::Four => Some("ヨ"),
-                Ending::Seven => Some("シチ"),
-                Ending::Nine => Some("ク"),
-                _ => None,
-            };
-            if let Some(r) = r {
-                replace_tail(number, tails, r, r);
-            }
-        }
-    }
+    Some(ending)
 }
 
 pub(crate) fn apply_counter_readings_with_protection(
@@ -1360,20 +585,22 @@ pub(crate) fn apply_counter_readings_with_protection(
         {
             continue;
         }
-        // 年0回も頻度だが、0には促音化用の語尾がない。年の標準整数検査は
-        // annual側で行い、音便用Numeralの取得とは分ける。
-        if matches!(tokens[i].surface.as_ref(), "冊" | "回")
-            && !run.protected
-            && !after_decimal(tokens, run.start)
-        {
+        if after_decimal(tokens, run.start) {
+            continue;
+        }
+        // 「年0回」の 0 には音便の対象になる語尾がないので、先に年の読みを補正する。
+        if matches!(tokens[i].surface.as_ref(), "冊" | "回") && !run.protected {
             annual::apply(tokens, run.start, i, protected);
         }
-        let Some(numeral) = numeral_before_counter(tokens, &run, i, counter, previous_protected)
+        let Some(ending) = ending_before_counter(tokens, &run, i, counter, previous_protected)
         else {
             continue;
         };
+        if native::apply(tokens, run.start, i, counter, ending) {
+            continue;
+        }
         let (before, after) = tokens.split_at_mut(i);
-        apply_counter_reading(&mut before[i - 1], &mut after[0], counter, &numeral);
+        euphony::apply(&mut before[i - 1], &mut after[0], counter, ending);
     }
 }
 
@@ -1484,6 +711,63 @@ mod tests {
             tokens.iter().map(|t| t.reading.as_ref()).collect(),
             tokens.iter().map(|t| t.pronunciation.as_ref()).collect(),
         )
+    }
+
+    #[test]
+    fn minutes_and_days_keep_their_distinct_duration_readings() {
+        for (n, nr, suffix, sr, reading, pronunciation) in [
+            ("一", "イチ", "分", "フン", "イップン", "イップン"),
+            (
+                "一",
+                "イチ",
+                "分間",
+                "フンカン",
+                "イップンカン",
+                "イップンカン",
+            ),
+            (
+                "四",
+                "ヨン",
+                "分間",
+                "フンカン",
+                "ヨンプンカン",
+                "ヨンプンカン",
+            ),
+            ("二", "ニ", "分間", "プンカン", "ニフンカン", "ニフンカン"),
+            ("二", "ニ", "分", "プン", "ニフン", "ニフン"),
+            ("二", "ニ", "ぷん", "プン", "ニプン", "ニプン"),
+            ("八", "ハチ", "日", "ニチ", "ヨウカ", "ヨーカ"),
+            ("八", "ハチ", "日間", "ニチカン", "ヨウカカン", "ヨーカカン"),
+            (
+                "十七",
+                "ジュウナナ",
+                "日",
+                "ニチ",
+                "ジュウシチニチ",
+                "ジュウシチニチ",
+            ),
+            (
+                "十七",
+                "ジュウナナ",
+                "日間",
+                "ニチカン",
+                "ジュウナナニチカン",
+                "ジュウナナニチカン",
+            ),
+        ] {
+            let mut out = tokens(&[(n, NUMBER, nr), (suffix, COUNTER, sr)]);
+            out[1].base_form = suffix.into();
+            out[1].conj_type = "".into();
+            out[1].conj_form = "".into();
+            let fields = non_reading_fields(&out);
+            apply_counter_readings(&mut out);
+            assert_eq!(
+                readings(&out),
+                (reading.into(), pronunciation.into()),
+                "{n}{suffix}"
+            );
+            assert_eq!(non_reading_fields(&out), fields, "{n}{suffix}");
+        }
     }
 
     #[test]
