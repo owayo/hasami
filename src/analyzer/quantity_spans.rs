@@ -382,6 +382,52 @@ mod tests {
 
     #[cfg(feature = "build")]
     #[test]
+    fn decimal_point_between_digits_does_not_split_quantities() {
+        let mut analyzer = analyzer_with_entries(&[
+            ("1", "名詞,数,*,*", "イチ", -100),
+            ("2", "名詞,数,*,*", "ニ", -100),
+            ("3", "名詞,数,*,*", "サン", -100),
+            ("本", "名詞,接尾,助数詞,*", "ホン", -110),
+            ("点", "名詞,接尾,助数詞,*", "テン", -110),
+            (".", "記号,一般,*,*", "", -100),
+            ("．", "記号,一般,*,*", "", -100),
+        ]);
+        for text in ["3点12本", "1点12本", "3点2本", "3．12本"] {
+            let spans = analyzer.quantity_spans(text).unwrap();
+            assert!(spans.is_empty(), "{text}: {spans:?}");
+        }
+        for (text, expected) in [
+            ("3点12本", "サンテンイチニホン"),
+            ("1点12本", "イチテンイチニホン"),
+        ] {
+            let tokens = analyzer.try_tokenize(text).unwrap();
+            let pronunciation: String = tokens.iter().map(|t| t.pronunciation.as_ref()).collect();
+            assert_eq!(pronunciation, expected, "{text}");
+        }
+        for (text, expected) in [
+            ("3点", vec![(0..4, "3点", "サンテン")]),
+            (
+                "3点 12本",
+                vec![(0..4, "3点", "サンテン"), (5..10, "12本", "ジューニホン")],
+            ),
+            ("3.12本", vec![(0..7, "3.12本", "サンテンイチニホン")]),
+            ("得点12本", vec![(6..11, "12本", "ジューニホン")]),
+            ("前3点12本と2本", vec![(15..19, "2本", "ニホン")]),
+        ] {
+            let spans = analyzer.quantity_spans(text).unwrap();
+            let actual = spans
+                .iter()
+                .map(|s| {
+                    let surface = &text[s.start..s.end];
+                    (s.start..s.end, surface, s.pronunciation.as_str())
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(actual, expected, "{text}");
+        }
+    }
+
+    #[cfg(feature = "build")]
+    #[test]
     fn analyzer_uses_whole_context_once_and_preserves_normal_tokens() {
         let mut analyzer = analyzer_with_entries(&[
             ("冊子", "名詞,一般,*,*", "サッシ", 0),

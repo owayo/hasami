@@ -156,6 +156,7 @@ struct Candidate {
     parsed: Option<Number>,
     strict_number: bool,
     count_suffix: bool,
+    before_decimal_point: bool,
 }
 
 #[derive(Default, Debug)]
@@ -355,6 +356,7 @@ impl AsciiPlan {
                     parsed: parse(&input[frame.number.start - offset..frame.number.end - offset]),
                     strict_number: true,
                     count_suffix: false,
+                    before_decimal_point: false,
                 });
                 plan.candidates.push(Candidate {
                     number: frame.minutes.clone(),
@@ -362,6 +364,7 @@ impl AsciiPlan {
                     parsed: parse(&input[frame.minutes.start - offset..frame.minutes.end - offset]),
                     strict_number: true,
                     count_suffix: false,
+                    before_decimal_point: false,
                 });
                 plan.unit_frames.push(super::units::Frame {
                     number: frame.number,
@@ -421,9 +424,11 @@ impl AsciiPlan {
     /// 既存の構文検証で数量と認めた、数詞全体の範囲との完全一致。
     pub(crate) fn scalar_candidate(&self, start: usize, end: usize) -> bool {
         let index = self.candidates.partition_point(|c| c.number.start < start);
-        self.candidates
-            .get(index)
-            .is_some_and(|candidate| candidate.number == (start..end) && candidate.parsed.is_some())
+        self.candidates.get(index).is_some_and(|candidate| {
+            candidate.number == (start..end)
+                && candidate.parsed.is_some()
+                && !candidate.before_decimal_point
+        })
     }
 
     pub(crate) fn input_end(&self) -> usize {
@@ -488,6 +493,7 @@ impl AsciiPlan {
         self.candidates.get(i).is_some_and(|c| {
             c.number == (start..end)
                 && c.envelope == c.number
+                && !c.before_decimal_point
                 && c.parsed.is_some_and(|n| n.dot.is_none())
         })
     }
@@ -633,6 +639,7 @@ impl AsciiPlan {
                         parsed,
                         strict_number: false,
                         count_suffix,
+                        before_decimal_point: false,
                     });
                 }
                 prefix = block.bytes().any(|b| b.is_ascii_alphanumeric());
@@ -672,12 +679,26 @@ impl AsciiPlan {
                             parsed: None,
                             strict_number: false,
                             count_suffix: false,
+                            before_decimal_point: false,
                         });
                     }
                     prefix = true;
                     continue;
                 }
-                if matches!(
+                if c == '点'
+                    && input[..pos]
+                        .ends_with(|c| super::digit(c).is_some() || super::place(c).is_some())
+                    && input[pos + c.len_utf8()..].starts_with(|c| super::digit(c).is_some())
+                {
+                    // 「23点12本」の整数部は位取りを保ち、得点としては数えない。
+                    // 小数部は後続の「本」による整数への合成から守る。
+                    if let Some(previous) = plan.candidates.last_mut()
+                        && previous.number.end == offset + pos
+                    {
+                        previous.before_decimal_point = true;
+                    }
+                    prefix = true;
+                } else if matches!(
                     c,
                     '－' | '−'
                         | '‐'
@@ -1187,6 +1208,11 @@ mod tests {
             ("前2本", 3, 4, true),
             ("1.2本", 0, 3, true),
             ("1.2本", 2, 3, false),
+            ("3点12本", 0, 1, false),
+            ("3点12本", 4, 6, false),
+            ("3点 12本", 0, 1, true),
+            ("3点 12本", 5, 7, true),
+            ("得点12本", 6, 8, true),
             ("0.2本", 0, 3, true),
             ("1,200本", 0, 5, true),
             ("01.2本", 3, 4, false),
@@ -2221,6 +2247,12 @@ mod analyzer_tests {
             ("0.5分", "ゼロテンゴフン"),
             ("1.0分", "イチテンゼロフン"),
             ("2.50分", "ニテンゴゼロフン"),
+            ("3点23本", "サンテンニサンホン"),
+            ("1点23本", "イチテンニサンホン"),
+            ("23点23本", "ニジューサンテンニサンホン"),
+            ("十点23本", "ジューテンニサンホン"),
+            ("１点23本", "イチテンニサンホン"),
+            ("3点 23本", "サンテンニジューサンボン"),
             ("300本", "サンビャッポン"),
             ("21本", "ニジューイッポン"),
             ("14日", "ジューヨッカ"),
