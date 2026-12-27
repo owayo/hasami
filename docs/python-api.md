@@ -4,7 +4,8 @@
 
 ## インストール
 
-CPython 3.9 以上に対応する。wheel は Linux（glibc）・macOS の x86_64 と ARM64、Windows x64 向けに配布する。
+CPython 3.9 以上に対応する。wheel の配布対象は Linux（glibc）の x86_64 と ARM64、macOS の Apple Silicon（ARM64）、Windows の x64。
+
 形態素解析に必要な [配布辞書](dictionaries.md)（`.hsd`）は wheel に含まれない。初回の解析前に、同じ Python 環境で辞書をダウンロードする。
 
 ```bash
