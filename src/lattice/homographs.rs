@@ -655,9 +655,7 @@ pub(super) fn apply(
         let range = words[0].start..words[words.len() - 1].end;
         if !words.windows(2).all(|pair| pair[0].end == pair[1].start)
             || context.identifier_boundary(range.start)
-            || protected
-                .iter()
-                .any(|r| r.start < range.end && range.start < r.end)
+            || crate::numeric::overlaps_protected(protected, range.start, range.end)
             // 表記自体に読みが添えてある場合は、括弧の内側でもその読みを採る。
             || (!grammatical && !context.unquoted(&range) && !baidu_annotation(words))
         {

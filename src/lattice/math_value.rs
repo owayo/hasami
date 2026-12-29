@@ -348,11 +348,12 @@ pub(super) fn apply(
         if !left_boundary(tokens, start)
             || context.identifier_boundary(phrase[0].start)
             || !phrase.windows(2).all(|w| w[0].end == w[1].start)
-            || protected.iter().any(|r| {
-                r.start < phrase.last().unwrap().end
-                    && phrase[0].start < r.end
-                    && argument.as_ref() != Some(r)
-            })
+            || crate::numeric::overlapping_ranges(
+                protected,
+                phrase[0].start,
+                phrase.last().unwrap().end,
+            )
+            .any(|r| argument.as_ref() != Some(r))
         {
             continue;
         }
@@ -1020,6 +1021,14 @@ mod tests {
         let before = format!("{ts:?}");
         apply(&mut ts, &[wider_than_argument]);
         assert_eq!(format!("{ts:?}"), before);
+
+        // 引数と一致する範囲を許しても、それより後ろに別の保護範囲があれば補正しない。
+        let argument = ts[2].start..ts[2].end;
+        let value = ts[5].start..ts[5].end;
+        apply(&mut ts, &[argument.clone(), value]);
+        assert_eq!(format!("{ts:?}"), before);
+        apply(&mut ts, &[argument]);
+        assert_eq!(ts[5].reading.as_ref(), "アタイ");
 
         let mut ts = tokens(&["積分", "し", "た", "値", "を"]);
         ts[1].base_form = Arc::from("別語");

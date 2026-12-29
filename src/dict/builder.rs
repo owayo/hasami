@@ -8,6 +8,7 @@ use crate::hsd::writer::{self, DictSource};
 use crate::hsd::{DictError, Dictionary, Meta, WriteOptions, WriteStats};
 use crate::kana::is_katakana_str;
 use crate::lattice::Token;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io;
 use std::path::Path;
@@ -2131,14 +2132,14 @@ impl DictBuilder {
     /// JIS の対応表（iconv・MeCab と同じ）の字にそろえる。encoding_rs（WHATWG）は Windows（CP932）と
     /// 同じ字に写すが、それでは MeCab の出力と文字列が食い違い、JIS 側の字で書かれた文章
     /// （「〜」U+301C、「—」U+2014 等）にも当たらない。
-    pub(crate) fn decode_to_utf8(bytes: &[u8]) -> String {
-        // まずUTF-8として試す
+    pub(crate) fn decode_to_utf8(bytes: &[u8]) -> Cow<'_, str> {
+        // UTF-8 なら読み込んだファイル全体を複製せず、そのまま参照する。
         if let Ok(s) = std::str::from_utf8(bytes) {
-            return s.to_string();
+            return Cow::Borrowed(s);
         }
         // EUC-JPとしてデコード
         let (cow, _, _) = encoding_rs::EUC_JP.decode(bytes);
-        cow.chars().map(euc_jp_jis_side).collect()
+        Cow::Owned(cow.chars().map(euc_jp_jis_side).collect())
     }
 
     fn source(&self) -> DictSource<'_> {
@@ -2609,9 +2610,11 @@ mod tests {
 
     #[test]
     fn test_decode_to_utf8_valid_utf8() {
-        let utf8_bytes = "こんにちは".as_bytes();
+        let utf8_bytes = "こんにちは〜～".as_bytes();
         let result = DictBuilder::decode_to_utf8(utf8_bytes);
-        assert_eq!(result, "こんにちは");
+        assert_eq!(result, "こんにちは〜～");
+        assert!(matches!(result, Cow::Borrowed(_)));
+        assert_eq!(result.as_ptr(), utf8_bytes.as_ptr());
     }
 
     #[test]

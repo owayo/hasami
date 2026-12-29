@@ -128,7 +128,7 @@ fn placeholder(
     protected: &[Range<usize>],
 ) -> bool {
     let (begin, end) = (out[run.start].start, out[run.end - 1].end);
-    if protected.iter().any(|p| p.start < end && begin < p.end) {
+    if crate::numeric::overlaps_protected(protected, begin, end) {
         return false;
     }
     let (Some(local_begin), Some(local_end)) = (begin.checked_sub(offset), end.checked_sub(offset))

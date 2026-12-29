@@ -968,6 +968,12 @@ pub(crate) fn apply(
     out.truncate(write);
     signed_decimal::apply(input, offset, out, first, plan);
     apply_negative_decimals(input, offset, out, first, plan);
+    // 後段はこの順序を使い、重なる範囲を二分探索する。
+    debug_assert!(
+        protected
+            .windows(2)
+            .all(|pair| pair[0].end <= pair[1].start)
+    );
     protected
 }
 

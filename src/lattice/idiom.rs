@@ -676,9 +676,11 @@ pub(super) fn apply(tokens: &mut [Token], protected: &[Range<usize>]) {
         let phrase = &tokens[i..i + rule.len];
         // 空白・改行も含めて飛び越さず、句読点や引用はパターン自体に一致しない。
         if !phrase.windows(2).all(|p| p[0].end == p[1].start)
-            || protected
-                .iter()
-                .any(|p| p.start < phrase.last().unwrap().end && phrase[0].start < p.end)
+            || crate::numeric::overlaps_protected(
+                protected,
+                phrase[0].start,
+                phrase.last().unwrap().end,
+            )
         {
             continue;
         }

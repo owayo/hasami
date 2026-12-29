@@ -184,12 +184,9 @@ fn candidate<'a>(
     }
     let number = value(raw)?;
     let suffix = out.get(range.end)?;
-    let protection = protected.partition_point(|p| p.end <= first.start);
     if last.end != suffix.start
         || !quantity(suffix)
-        || protected
-            .get(protection)
-            .is_some_and(|p| p.start < suffix.end)
+        || super::overlaps_protected(protected, first.start, suffix.end)
         || input.get(suffix.start.checked_sub(offset)?..suffix.end.checked_sub(offset)?)
             != Some(suffix.surface.as_ref())
         || (!ascii::unit_boundary(input, offset, suffix) && calendar.is_none())

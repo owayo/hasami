@@ -274,10 +274,7 @@ fn candidate(
         return None;
     }
     // 元の数詞だけの保護と、ID等の広い保護範囲を混同しない。
-    let index = protected.partition_point(|r| r.end <= range.start);
-    if protected[index..]
-        .iter()
-        .take_while(|r| r.start < range.end)
+    if crate::numeric::overlapping_ranges(protected, range.start, range.end)
         .any(|r| *r != month.number && *r != (number.start..number.end))
     {
         return None;

@@ -404,9 +404,7 @@ fn apply_contextual_readings_with_protection(
             continue;
         }
         if &*tokens[i].surface == "得る"
-            && !protected
-                .iter()
-                .any(|range| range.start < tokens[i].end && tokens[i].start < range.end)
+            && !crate::numeric::overlaps_protected(protected, tokens[i].start, tokens[i].end)
             && apply_auxiliary_uru_reading(tokens, i)
         {
             continue;
@@ -466,9 +464,11 @@ fn apply_contextual_readings_with_protection(
 
         if preceded_by_number
             && (!crate::numeric::units::requires_frame(&tokens[i].surface)
-                || !protected
-                    .iter()
-                    .any(|p| p.start < tokens[i].end && tokens[i - 1].start < p.end))
+                || !crate::numeric::overlaps_protected(
+                    protected,
+                    tokens[i - 1].start,
+                    tokens[i].end,
+                ))
             && let Some(reading) = unit_reading(&tokens[i].surface)
         {
             let arc: Arc<str> = Arc::from(reading);
@@ -1129,7 +1129,13 @@ impl Lattice {
     fn reset(&mut self, len: usize) {
         let positions = len + 1;
         // 残す数を超える列は先に捨てる（長いチャンクの直後に、捨てる列まで空にして回らない）
-        self.ends.truncate(positions.max(ENDS_RETAINED));
+        let keep = positions.max(ENDS_RETAINED);
+        self.ends.truncate(keep);
+        // truncate で解放されるのは各列の中身だけ。外側の配列も縮めるが、
+        // Vec が倍に広げた直後に元の長さに戻っても再確保しないよう、2 倍までは残す。
+        if self.ends.capacity() > keep.saturating_mul(2) {
+            self.ends.shrink_to(keep);
+        }
         let used = self.used.min(self.ends.len());
         for v in &mut self.ends[..used] {
             v.clear();
@@ -1834,6 +1840,28 @@ mod tests {
         // 長い入力のあとも、残すノード列は上限まで
         ws.tokenize("住む", &dict).unwrap();
         assert!(ws.lattice.ends.len() <= ENDS_RETAINED);
+    }
+
+    #[test]
+    fn test_lattice_releases_outer_buffer_after_long_chunk() {
+        let mut lattice = Lattice::new();
+        lattice.reset(ENDS_RETAINED);
+        let grown = lattice.ends.capacity();
+        lattice.reset(ENDS_RETAINED - 1);
+        assert_eq!(lattice.ends.capacity(), grown);
+
+        let long = 32 * ENDS_RETAINED;
+        lattice.reset(long);
+        let capacity = lattice.ends.capacity();
+        lattice.reset(long - 1);
+        assert_eq!(lattice.ends.capacity(), capacity);
+        lattice.reset(long);
+        assert_eq!(lattice.ends.capacity(), capacity);
+
+        lattice.reset(2);
+        assert_eq!(lattice.ends.len(), ENDS_RETAINED);
+        assert!(lattice.ends.capacity() <= 2 * ENDS_RETAINED);
+        assert_eq!(lattice.ends[0].len(), 1);
     }
 
     #[test]

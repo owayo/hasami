@@ -400,9 +400,7 @@ fn candidate<'a>(
     // 位を伴わない裸の数字列は変更しない。
     let bare = |tail_end: usize| {
         !(range.len() == 1 && first.is_known)
-            && !protected
-                .iter()
-                .any(|p| p.start < tail_end && first.start < p.end)
+            && !super::overlaps_protected(protected, first.start, tail_end)
             && out[range.clone()].iter().all(|t| {
                 let (Some(start), Some(end)) =
                     (t.start.checked_sub(offset), t.end.checked_sub(offset))
@@ -472,11 +470,7 @@ fn candidate<'a>(
     } else {
         last.end
     };
-    let protection = protected.partition_point(|p| p.end <= first.start);
-    if protected
-        .get(protection)
-        .is_some_and(|p| p.start < protected_end)
-    {
+    if super::overlaps_protected(protected, first.start, protected_end) {
         return None;
     }
     if last.end != suffix.start
