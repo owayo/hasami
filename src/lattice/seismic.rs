@@ -153,9 +153,7 @@ pub(super) fn apply(
     // 通常のASCII数量処理は既知語の内側の裸の7も保護する。この一桁だけを
     // 完全な測定構文の確認後に認め、識別子など広い範囲は引き続き保護する。
     let digit = tokens[i].end - 1..tokens[i].end;
-    if protected
-        .iter()
-        .any(|r| r.start < range.end && range.start < r.end && *r != digit)
+    if crate::numeric::overlapping_ranges(protected, range.start, range.end).any(|r| *r != digit)
         || !context.unquoted(&range)
     {
         return false;

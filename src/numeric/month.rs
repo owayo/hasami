@@ -366,9 +366,7 @@ fn eleven_candidate(
         } else {
             "一一月"
         }
-        || protected
-            .iter()
-            .any(|p| p.start < end && first.start < p.end)
+        || super::overlaps_protected(protected, first.start, end)
         || !eleven_right_allowed(input.get(to..)?, includes_day)
         || !tokens[start..=last].iter().all(|t| {
             let (Some(a), Some(b)) = (t.start.checked_sub(offset), t.end.checked_sub(offset))
@@ -463,9 +461,7 @@ fn candidate<'a>(
             || month.base_form != month.surface
             || !month.is_uninflected()
             || (end - start == 1 && tokens[start].is_known)
-            || protected
-                .iter()
-                .any(|p| p.start < month.end && tokens[start].start < p.end)
+            || super::overlaps_protected(protected, tokens[start].start, month.end)
             || !tokens[start..end].iter().all(|t| {
                 t.base_form == t.surface
                     && t.is_uninflected()

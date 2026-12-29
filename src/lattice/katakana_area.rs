@@ -175,10 +175,7 @@ fn rewrite(
         return Ok(None);
     }
     let range = frame[0].start..frame[5].end;
-    let protected_index = protected.partition_point(|r| r.end <= range.start);
-    if protected
-        .get(protected_index)
-        .is_some_and(|r| r.start < range.end)
+    if crate::numeric::overlaps_protected(protected, range.start, range.end)
         || !context.unquoted(&range)
     {
         return Ok(None);

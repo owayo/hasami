@@ -123,10 +123,7 @@ pub(super) fn apply(tokens: &mut [Token], i: usize, protected: &[Range<usize>]) 
         }
         start = earlier.start;
     }
-    if protected
-        .iter()
-        .any(|range| range.start < token.end && previous.start < range.end)
-    {
+    if crate::numeric::overlaps_protected(protected, previous.start, token.end) {
         return;
     }
     let reading: Arc<str> = Arc::from(voiced);

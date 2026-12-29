@@ -488,9 +488,7 @@ pub(super) fn apply_explicit_names(
                 .next_back()
                 .is_some_and(identifier_char)
             || !complete_frame(tokens, &frame, input, origin)
-            || protected
-                .iter()
-                .any(|r| r.start < frame.end && frame.start < r.end)
+            || crate::numeric::overlaps_protected(protected, frame.start, frame.end)
         {
             continue;
         }
@@ -569,9 +567,7 @@ pub(super) fn apply(
                 .next_back()
                 .is_some_and(identifier_char)
             || !complete_frame(tokens, &frame, input, origin)
-            || protected
-                .iter()
-                .any(|r| r.start < frame.end && frame.start < r.end)
+            || crate::numeric::overlaps_protected(protected, frame.start, frame.end)
         {
             continue;
         }

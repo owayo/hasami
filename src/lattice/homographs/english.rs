@@ -43,7 +43,7 @@ pub(super) fn customer(
     let Some(end) = start.checked_add("Customer".len()) else {
         return Ok(false);
     };
-    if !whole_word(context, start, end) || protected.iter().any(|r| r.start < end && start < r.end)
+    if !whole_word(context, start, end) || crate::numeric::overlaps_protected(protected, start, end)
     {
         return Ok(false);
     }

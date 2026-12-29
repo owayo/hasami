@@ -72,9 +72,7 @@ fn voiced_suffix(token: &Token) -> Option<&'static str> {
 }
 
 fn overlaps(protected: &[Range<usize>], token: &Token) -> bool {
-    protected
-        .iter()
-        .any(|range| range.start < token.end && token.start < range.end)
+    super::overlaps_protected(protected, token.start, token.end)
 }
 
 /// 1 語の名詞になった「何分」（ナニブン）が時間の長さ・時刻を尋ねる並びか。

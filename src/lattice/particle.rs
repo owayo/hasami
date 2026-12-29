@@ -115,10 +115,7 @@ pub(super) fn apply(tokens: &mut [Token], protected: &[Range<usize>]) {
             continue;
         }
         let frame = tokens[j].start..tokens[i + usize::from(direct_object)].end;
-        if protected
-            .iter()
-            .any(|r| r.start < frame.end && frame.start < r.end)
-        {
+        if crate::numeric::overlaps_protected(protected, frame.start, frame.end) {
             continue;
         }
         tokens[i].pos = Arc::from("助詞,副助詞,*,*");

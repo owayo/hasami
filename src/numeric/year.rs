@@ -152,10 +152,7 @@ pub(crate) fn apply(
             continue;
         }
         let end = out[i].end;
-        if protected
-            .iter()
-            .any(|r| r.start < end && out[start].start < r.end)
-        {
+        if super::overlaps_protected(protected, out[start].start, end) {
             continue;
         }
         if !out[start..=i].iter().all(|t| {

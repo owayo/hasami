@@ -66,9 +66,7 @@ pub(super) fn apply(
         || !tokens[year..=counter]
             .windows(2)
             .all(|w| w[0].end == w[1].start)
-        || protected
-            .iter()
-            .any(|r| r.start < tokens[counter].end && t.start < r.end)
+        || super::overlaps_protected(protected, t.start, tokens[counter].end)
     {
         return;
     }

@@ -160,9 +160,7 @@ pub(super) fn apply(
         }
         let frame = tokens[start].start..tokens[end].end;
         if context.identifier_boundary(frame.start)
-            || protected
-                .iter()
-                .any(|r| r.start < frame.end && frame.start < r.end)
+            || crate::numeric::overlaps_protected(protected, frame.start, frame.end)
             || !context.unquoted(&frame)
         {
             continue;

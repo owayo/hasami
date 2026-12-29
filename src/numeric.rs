@@ -38,6 +38,21 @@ pub(crate) use month::{
 };
 pub(crate) use year::apply as apply_year_readings;
 
+/// 数量補正が入力順に返した互いに重ならない保護範囲から、`start..end` と重なるものを返す。
+/// 終点が start に一致する範囲や、始点が end に一致する範囲は含めない。
+pub(crate) fn overlapping_ranges(
+    protected: &[Range<usize>],
+    start: usize,
+    end: usize,
+) -> impl Iterator<Item = &Range<usize>> {
+    let first = protected.partition_point(|r| r.end <= start);
+    protected[first..].iter().take_while(move |r| r.start < end)
+}
+
+pub(crate) fn overlaps_protected(protected: &[Range<usize>], start: usize, end: usize) -> bool {
+    overlapping_ranges(protected, start, end).next().is_some()
+}
+
 /// ASCII原形を持つ既知のカタカナ別表記だけを、既存の標準位取りと照合する。
 pub(crate) fn katakana_alias_readings(token: &Token) -> Option<(String, String)> {
     if !token.is_known
@@ -607,6 +622,24 @@ pub(crate) fn apply_counter_readings_with_protection(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protected_range_search_matches_linear_scan() {
+        let ranges = [2..5, 5..7, 10..11, 14..18];
+        for n in 0..=ranges.len() {
+            let protected = &ranges[..n];
+            for start in 0..20 {
+                for end in start + 1..=20 {
+                    let expected = protected.iter().filter(|r| r.start < end && start < r.end);
+                    assert_eq!(
+                        overlaps_protected(protected, start, end),
+                        expected.clone().next().is_some()
+                    );
+                    assert!(overlapping_ranges(protected, start, end).eq(expected));
+                }
+            }
+        }
+    }
 
     #[test]
     fn lexical_nipachi_age_keeps_the_value_uninterpreted() {

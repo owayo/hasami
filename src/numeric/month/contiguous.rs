@@ -197,10 +197,7 @@ fn candidate(
             return None;
         }
     }
-    let first = protected.partition_point(|range| range.end <= frame.number.start);
-    if protected[first..]
-        .iter()
-        .take_while(|range| range.start < frame.end)
+    if crate::numeric::overlapping_ranges(protected, frame.number.start, frame.end)
         .any(|range| *range != frame.number)
     {
         return None;
