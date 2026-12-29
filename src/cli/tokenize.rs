@@ -64,27 +64,32 @@ fn process_input(
     out: &mut impl Write,
     processor: &mut BlockProcessor,
 ) -> io::Result<()> {
-    let mut pending: Vec<u8> = Vec::new();
+    // pending[..len] だけが未処理の入力。読み込み用に初期化した領域は短い read の後も残す。
+    let mut pending = vec![0; READ_CHUNK];
+    let mut len = 0;
     loop {
         out.flush()?;
-        let len = pending.len();
-        pending.resize(len + READ_CHUNK, 0);
+        let start = len;
+        let limit = start + READ_CHUNK;
+        if pending.len() < limit {
+            pending.resize(limit, 0);
+        }
         let n = loop {
-            match input.read(&mut pending[len..]) {
+            match input.read(&mut pending[start..limit]) {
                 Ok(n) => break n,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(e) => return Err(e),
             }
         };
-        pending.truncate(len + n);
+        len += n;
         let eof = n == 0;
         // 最後の改行までが完結した行（入力の終わりなら残りも 1 行）。前に読んだ残りには改行が無いので、
         // 今読んだ部分だけを探す（1 行がとても長い入力で、読み足すたびに全体を探し直さない）
         let end = if eof {
-            pending.len()
+            len
         } else {
-            match pending[len..].iter().rposition(|&b| b == b'\n') {
-                Some(p) => len + p + 1,
+            match pending[start..len].iter().rposition(|&b| b == b'\n') {
+                Some(p) => start + p + 1,
                 None => continue,
             }
         };
@@ -103,13 +108,15 @@ fn process_input(
                 ));
             }
         }
-        pending.drain(..end);
-        // とても長い行を読んだあとに大きな確保を持ち続けない
-        if pending.capacity() > 4 * READ_CHUNK {
-            pending.shrink_to(2 * READ_CHUNK);
-        }
         if eof {
             break;
+        }
+        pending.copy_within(end..len, 0);
+        len -= end;
+        // とても長い行を読んだあとに大きな確保を持ち続けない
+        if pending.capacity() > 4 * READ_CHUNK {
+            pending.truncate(2 * READ_CHUNK);
+            pending.shrink_to(2 * READ_CHUNK);
         }
     }
     out.flush()
@@ -481,6 +488,34 @@ mod tests {
                 assert_eq!(out, expected, "chunk={chunk}");
             }
         }
+    }
+
+    #[test]
+    fn test_stream_reuses_initialized_buffer_without_replaying_old_lines() {
+        struct ShortReads(usize);
+        impl Read for ShortReads {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                assert_eq!(buf.len(), READ_CHUNK);
+                let bytes = match self.0 {
+                    0 => "東京\n東京\n",
+                    1 => {
+                        // 短い読み込みのたびに全域をゼロで埋め直していない。
+                        assert!(buf.starts_with("東京\n東京\n".as_bytes()));
+                        "都"
+                    }
+                    2 => "\nX",
+                    _ => return Ok(0),
+                };
+                self.0 += 1;
+                buf[..bytes.len()].copy_from_slice(bytes.as_bytes());
+                Ok(bytes.len())
+            }
+        }
+
+        let mut processor = BlockProcessor::new(test_analyzer(), 1, OutputFormat::Wakachi);
+        let mut out = Vec::new();
+        process_input(&mut ShortReads(0), &mut out, &mut processor).unwrap();
+        assert_eq!(out, "東京\n東京\n都\nX\n".as_bytes());
     }
 
     #[test]
