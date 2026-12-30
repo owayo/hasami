@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Dry run (compute the next version only; no commit, tag or release)"
+        description: "Dry run (check the next workspace version without committing, tagging or publishing)"
         type: boolean
         default: false
       resume_current_tag:
@@ -147,6 +147,9 @@ jobs:
           # 解決し直され、CI で確かめていない版が配布物に入る）。Cargo.lock はコミットしているので、
           # ビルドも --locked で行う
           cargo update --workspace
+          # 試行でも本番でも、タグを作る前に全メンバーが新しい版を継承したか確かめる。
+          cargo metadata --locked --no-deps --format-version 1 |
+            jq -e --arg version "$VERSION" 'all(.packages[]; .version == $version)' > /dev/null
           git diff --stat
 
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
