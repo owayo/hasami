@@ -13,7 +13,7 @@
 # バイナリが無い）、git・curl・xz・unzip（scripts/build-dict.sh）
 
 [tools]
-# 開発と CI で使う版。利用側の最低対応版は Cargo.toml の rust-version で指定する。
+# 開発と CI で使う版。Cargo.toml の [workspace.package] の rust-version にもメジャー版とマイナー版をそろえる。
 # rust-src は rust-analyzer が標準ライブラリを辿るため
 rust = { version = "1.100.1", profile = "minimal", components = ["rustfmt", "clippy", "rust-src"] }
 # scripts/*.py（辞書の作成）・eval/（uv。requires-python は >=3.12,<3.14）・hasami-python（maturin）

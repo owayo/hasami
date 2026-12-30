@@ -3,7 +3,7 @@ name = "hasami-python"
 version.workspace = true
 publish = false
 edition = "2024"
-rust-version = "1.98"
+rust-version.workspace = true
 
 [lib]
 name = "hasami_native"
