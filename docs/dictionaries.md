@@ -1,98 +1,74 @@
-# 辞書
+# Dictionaries
 
-hasami が読む辞書（`.hsd`）の取り方・置き場所・作り方・形式と、配布辞書のライセンスをまとめる。
-誤読や誤った品詞の元になるエントリを直す `hasami repair` は [dictionary-repair.md](dictionary-repair.md) にある。
+[日本語](dictionaries.ja.md) | English
 
-## 配布辞書
+hasami reads `.hsd` files. This guide covers installation, source builds, the binary format and redistribution. See [dictionary repair](dictionary-repair.md) for correcting individual entries.
 
-ビルド済みの辞書（.hsd）は、リリースの添付ファイルとして配る（リポジトリには置かない）。
+## Distributed dictionaries
 
-| 辞書 | 内容 | 大きさ | 推奨用途 |
-|------|------|------:|---------|
-| `ipadic` | IPAdic 単体 | 15.7 MB | 軽量・基本用途 |
-| `ipadic-neologd` | IPAdic + NEologd | 197.3 MB | 新語・固有名詞対応 |
-| `ipadic-neologd-sudachi` | IPAdic + NEologd + SudachiDict | 210.9 MB | **推奨**（最大語彙） |
+The three built dictionaries are release assets. These example sizes come from a local HSD v6 rebuild and use decimal MB. A v6 reader rejects v5 and earlier files.
 
-大きさは v6 形式のローカル再構築値（MB = 1,000,000B）。v5 以前の辞書は v6 のリーダーでは読めない。
+| Dictionary | Contents | Size | Use |
+| --- | --- | ---: | --- |
+| `ipadic` | IPAdic | 15.7 MB | Basic analysis |
+| `ipadic-neologd` | IPAdic + NEologd | 197.3 MB | New words and names |
+| `ipadic-neologd-sudachi` | IPAdic + NEologd + SudachiDict | 210.9 MB | Recommended, largest vocabulary |
 
-crates.io と PyPI のパッケージには辞書を含めていない。Rust では `hasami dict download`、Python では
-`python -m hasami dict download` で、実行している hasami と同じ版のリリースから推奨辞書を取得して配置する。
-辞書の形式や repair は版ごとに変わりうるので、既定では版をそろえる。
-以下の `hasami dict` はすべて `python -m hasami dict` としても使える。
+The crates.io and PyPI packages require a separate dictionary. Use the release matching the installed version because formats and repairs can change. All `hasami dict` commands also work as `python -m hasami dict`.
 
 ```bash
-hasami dict download                  # 推奨辞書（ipadic-neologd-sudachi）
-hasami dict download ipadic           # 名前を挙げて取る（--all で 3 辞書すべて）
-hasami dict download --tag v26.12.102 # リリースの版を指定
-hasami dict download --base-url https://mirror.example.com/hasami/v26.12.102   # ミラーから
-hasami dict list                      # 置き場所の辞書と状態（通信しない。--remote でリリースの目録と照合）
-hasami dict path                      # tokenize が --dict なしで使う辞書のパス（-d "$(hasami dict path)"）
-hasami dict install ipadic.hsd.zst    # 手で持ち込んだ辞書を確かめて置く（ネットワークに出られない環境向け）
+hasami dict download
+hasami dict download ipadic
+hasami dict download --all
+hasami dict download --tag v26.12.102
+hasami dict download --base-url https://mirror.example.com/hasami/v26.12.102
+hasami dict list
+hasami dict list --remote
+hasami dict path
+hasami dict install ipadic.hsd.zst
 ```
 
-- zstd で圧縮した版（`<名前>-<バージョン>.hsd.zst`。3 分の 1 ほど）を取って展開し、リリースの目録（`dictionaries-<バージョン>.json`）の
-  大きさと SHA-256 で、受け取ったものと展開したものの両方を確かめる。辞書として読めること（形式の版が合うこと）も
-  確かめてから、同じディレクトリの一時ファイルを rename して置く。途中で止めても、壊れた辞書を置き場所に残さない。
-  圧縮版が HTTP 404 の場合は、その旨を表示して非圧縮版に切り替える。ほかの通信エラーや検証・展開の失敗では
-  切り替えない。`--uncompressed` で最初から生の辞書を取る
-- 目録を取得して照合し、正しいファイルがすでにあれば辞書は取り直さない。中身の違うファイル（別の版など）は `--force` を付けたときだけ置き換える
-  （取得に失敗したら元のファイルを残す）
-- `--json` で結果（置いたパス・大きさ・SHA-256）を JSON で出す。`--quiet` で進み具合と結果を出さない
-- プロキシは環境変数（`HTTPS_PROXY`・`NO_PROXY`）に従う。証明書は OS の証明書ストアで検証する（社内の CA を
-  OS に入れた環境でも通る）
-- `hasami dict install` は、同じディレクトリに `dictionaries-<バージョン>.json`（旧形式では `dictionaries.json`）があれば（`--catalog` でも渡せる）
-  その大きさと SHA-256 で確かめる。なければ辞書全体を検証する
+Downloads prefer zstd (roughly one third of the raw size). The installer checks sizes and SHA-256 for both compressed and expanded files, opens the dictionary, then renames a temporary file in the destination directory. A missing compressed asset (HTTP 404) triggers a notice and a retry with the raw file. Other failures stop the download. Use `--uncompressed` to request raw data directly.
 
-辞書の保存先は次の順に決まる。`hasami tokenize`、Rust の `Analyzer::load_default()`、Python の `hasami.Analyzer()` は
-辞書のパスを省略すると `HASAMI_DICT` が指定するファイルを優先し、未設定ならこの保存先から辞書を選ぶ。
-複数の辞書があれば、推奨順（ipadic-neologd-sudachi → ipadic-neologd → ipadic → そのほかの名前順）の最初を使う。
-自動選択と `hasami dict list` では、先頭が `.` のファイルと、ファイル名を UTF-8 で表せないものを除く。
-`HASAMI_DICT` や `--dict` でパスを明示した場合は、指定したファイルを使う。
+An existing match needs only a catalog check. Replacing a different file requires `--force`. A failed download leaves the original in place. Use `--json` for paths, sizes and hashes or `--quiet` to suppress progress and results. Requests honor `HTTPS_PROXY` and `NO_PROXY` and use the OS certificate store.
 
-1. 環境変数 `HASAMI_DATA_DIR`
+For local installation, `dict install` checks a neighboring `dictionaries-<version>.json`, a legacy `dictionaries.json` or an explicit `--catalog`. Without a catalog it verifies the entire dictionary.
+
+To select a file explicitly, use `--dict` on the CLI, `Analyzer::load(path)` in Rust or `hasami.Analyzer(path)` in Python. Without a path, the CLI, `Analyzer::load_default()` and `hasami.Analyzer()` check `HASAMI_DICT` first. If it is unset, they look in the data directory. The first available setting in this list determines that directory.
+
+1. `HASAMI_DATA_DIR`
 2. `$XDG_DATA_HOME/hasami/`
-3. `%LOCALAPPDATA%\hasami\`（Windows）
+3. `%LOCALAPPDATA%\hasami\` on Windows
 4. `~/.local/share/hasami/`
 
-リリースの添付ファイルは直接取ってもよい（URL は `https://github.com/owayo/hasami/releases/download/<タグ>/<ファイル名>`）。
+Selection prefers `ipadic-neologd-sudachi`, then `ipadic-neologd`, then `ipadic`, then other files in name order. Automatic selection and listing skip dotfiles and filenames outside UTF-8. An explicit path can still select these files.
+
+For a direct download, use the release tag in the URL and the version without its leading `v` in asset names. On macOS, replace `sha256sum --check --strict -` with `shasum -a 256 -c`.
 
 ```bash
 version=$(hasami --version | awk '{print $2}')
 base="https://github.com/owayo/hasami/releases/download/v$version"
 file="ipadic-neologd-sudachi-$version.hsd"
 curl -fL --remote-name-all "$base/$file" "$base/SHA256SUMS-$version.txt"
-awk -v file="$file" '$2 == file' "SHA256SUMS-$version.txt" | sha256sum --check --strict -   # macOS は shasum -a 256 -c
+awk -v file="$file" '$2 == file' "SHA256SUMS-$version.txt" | sha256sum --check --strict -   # On macOS use shasum -a 256 -c
 hasami dict install "$file"
 ```
 
-添付名の `<バージョン>` はタグ先頭の `v` を除いた番号。`dict download` と `dict install` は公式辞書を `<名前>.hsd` として配置する。`dict download` は版付き目録の取得が HTTP 404 の場合だけ、旧リリースの `dictionaries.json` を試す。独自のミラーは従来どおり `dict manifest` で作った `dictionaries.json` を使える。
+Official dictionaries install as `<name>.hsd`. If the versioned catalog returns HTTP 404, the downloader tries the legacy filename. Mirrors can use `dictionaries.json` from `dict manifest`.
 
-| 添付ファイル | 中身 |
+| Asset | Contents |
 | --- | --- |
-| `<名前>-<バージョン>.hsd` | 配布辞書 |
-| `<名前>-<バージョン>.hsd.zst` | 同じ辞書を zstd で圧縮したもの |
-| `dictionaries-<バージョン>.json` | 目録（hasami の版・辞書の形式の版・推奨の辞書・各辞書の大きさと SHA-256） |
-| `SHA256SUMS-<バージョン>.txt` | すべての添付ファイルの SHA-256 |
-| `THIRD_PARTY_LICENSES-<バージョン>.md` | 辞書のライセンス（辞書を再配布するときは一緒に配る） |
+| `<name>-<version>.hsd` | Dictionary |
+| `<name>-<version>.hsd.zst` | Same dictionary, compressed with zstd |
+| `dictionaries-<version>.json` | Release, format, recommended dictionary, sizes and SHA-256 values |
+| `SHA256SUMS-<version>.txt` | Hashes of release assets |
+| `THIRD_PARTY_LICENSES-<version>.md` | Notices to include with redistributed dictionaries |
 
-リリースの辞書は、Release ワークフローがタグのソースから `scripts/build-dict.sh` で作り、全件の検証・配布辞書の
-受け入れテスト・文分割の例外表との照合を通したものだけを添付する。
+Release builds run `scripts/build-dict.sh` at the tag. They require full verification, acceptance tests and a comparison with the checked-in sentence exceptions.
 
-以下の辞書は配布していないが、ローカルでビルドできる。
+## Local builds
 
-| ファイル | 内容 | ビルドコマンド |
-|---------|------|--------------|
-| `dict/unidic-cwj.hsd` | UniDic CWJ（書き言葉） | `make dict-unidic-cwj` |
-| `dict/unidic-csj.hsd` | UniDic CSJ（話し言葉） | `make dict-unidic-csj` |
-
-## 辞書のローカルビルド
-
-配布辞書 3 つは `scripts/build-dict.sh` が上流のソースから作る。`git`・`curl`・`xz`・`unzip` と、`mise.toml` の
-Python（`mise install`）が要る。
-
-独自の追加・削除 CSV は非公開の `owayo/hasami-dictionaries` で管理する。
-ビルドする場合はアクセス権のあるアカウントで、`scripts/dictionary-inputs.json` の取得ブランチ（main）の HEAD を
-追跡対象外の `dict/` に取得する。通常の hasami 本体のビルドではこの取得は行わない。
+Building the distributed dictionaries takes git, curl, xz, unzip and the pinned Python from `mise install`. The extra CSV inputs live in a private repository. With access, fetch the head of the branch in `scripts/dictionary-inputs.json` into the ignored `dict/` directory. Inspect existing files and uncommitted changes before cloning or updating.
 
 ```bash
 git clone https://github.com/owayo/hasami-dictionaries.git dict
@@ -101,195 +77,125 @@ git -C dict pull --ff-only origin main
 mise exec -- python3 scripts/dictionary_inputs.py verify --clean
 ```
 
-既に `dict/` に配布辞書がある場合は、CSV を上書きする前に既存の入力や未コミットの変更を確認する。
-独自辞書へのアクセス権がなければ、公開リリースの `.hsd` を `make dict-download` で取得して使える。
-入力が未取得・欠けている場合は辞書ビルドを止める。ローカルの候補検証では checkout の編集を使え、CI では未コミット変更を拒否する。
+Inputs are unnecessary for normal builds. If you lack access, run `make dict-download` to get the public binaries. Missing inputs stop a dictionary build. Local experiments can use edited inputs, while CI requires a clean checkout.
 
 ```bash
-# 配布辞書 3 つをすべて作る（dict/ に書き出す）
-make dict                 # = scripts/build-dict.sh
+# All three dictionaries, or one target at a time
+make dict
+make dict-ipadic
+make dict-neologd
+make dict-sudachi
 
-# 個別に作る
-make dict-ipadic          # IPAdic のみ
-make dict-neologd         # IPAdic + NEologd
-make dict-sudachi         # IPAdic + NEologd + SudachiDict（推奨）
+# Local only, for written and spoken Japanese respectively
+make dict-unidic-cwj
+make dict-unidic-csj
 
-# 配布しない辞書
-make dict-unidic-cwj      # UniDic CWJ（書き言葉）
-make dict-unidic-csj      # UniDic CSJ（話し言葉）
-
-# ダウンロードしたソースと中間成果物を削除
+# Remove downloaded sources and intermediate products
 make dict-clean
 ```
 
-| 辞書 | 作り方 |
-| --- | --- |
-| `ipadic.hsd` | IPAdic を `scripts/prepare_ipadic.py` で整えて build し、外国人名の姓・名を除き、`dict/user/ascii-numerals.csv` の半角数字と、共通のユーザー辞書から選んだ「最頻値」を足す（発音の修復は掛けない） |
-| `ipadic-neologd.hsd` | IPAdic に NEologd の seed を merge し、repair 一式（範囲外 ID・表記ゆれ・漢数字の人名・`dict/user-remove/*.csv`・文や句の名詞・数と単位の組の名詞・一般語の固有名詞の降格）を掛けてから `dict/user/*.csv` を足す |
-| `ipadic-neologd-sudachi.hsd` | IPAdic + NEologd に SudachiDict の raw 辞書を `scripts/convert_sudachi_raw.py` で変換して merge し、同じ repair 一式を掛ける |
+- `ipadic.hsd` uses `scripts/prepare_ipadic.py`, removes conflicting foreign name parts and adds half-width digits from `dict/user/ascii-numerals.csv` and the selected word 最頻値. It skips pronunciation repair. `scripts/select_dictionary_words.py` preserves all 13 columns from the shared CSV and fails on missing or invalid entries. The price reading of 値 and the entry 頻る remain.
+- `ipadic-neologd.hsd` adds NEologd seed data, applies the [repair pipeline](dictionary-repair.md), then merges `dict/user/*.csv`.
+- `ipadic-neologd-sudachi.hsd` also merges raw SudachiDict data converted by `scripts/convert_sudachi_raw.py` before the same repairs.
 
-IPAdicへの一般語の追加は現在「最頻値」だけに限定する。`scripts/select_dictionary_words.py` が
-ユーザー辞書の正本から対象の全エントリを選び、読み・発音・品詞・文脈ID・コストなど13列を保持した
-一時CSVを作る。登録不足や選択した行の不正があればビルドを止める。ユーザー辞書全体をIPAdicへ取り込まず、
-NEologd系2辞書の生成手順も変えない。「値」の価格読みや「頻る」の登録はそのまま残す。
+### IPAdic preprocessing
 
-`scripts/prepare_ipadic.py` は上流の IPAdic を書き換えずに、次の 5 点を変えたソースを作る（何を変えたかは
-辞書のメタデータ `ipadic_patch` に残る）。
+The preparation script leaves upstream files intact. The `ipadic_patch` metadata records the changes.
 
-- **記号の未知語**: IPAdic の char.def は `— 。 、 「 ♪ ⇒` などを SYMBOL（まとめて 1 語）にし、unk.def はその未知語を
-  「名詞,サ変接続」にする。このままだと辞書に無い記号の並びが句点ごと 1 つの名詞になる（「楽しみたい——。」の「——。」）。
-  SYMBOL を「既知語がある位置では未知語を作らず、作るときも 1 文字ずつ」「記号,一般」に変える
-- **未知語の候補**: hasami は char.def の group・length を MeCab と同じ意味で読む（同じ文字種の並び全体と、1〜length 字の
-  接頭辞を未知語の候補にする）。辞書に無いカタカナ語は 1 語になる（「ブログ」「モチベーション」）。IPAdic の値のままだとひらがなの並びまで 1 つの名詞になるので、HIRAGANA を 0 0 2、ALPHA・NUMERIC を
-  1 1 1（英数字を 1 文字にも分けられる）にし、中黒 `・` と `×` `÷` を SYMBOL にする（「ジョン・カーター」「microSD×C」を
-  つなげない）。ニュース 3.3 万行で MeCab と分かち書きが一致する行は 64.7% から 88.5% になった（IPAdic）。カタカナの複合語を
-  既知語に分ける規則（[architecture.md](architecture.md) の「未知語」）を足した後は 87.7%（MeCab が 1 つの未知語にする複合語を分けるため）
-- **EUC-JP の変換差**: IPAdic の CSV は EUC-JP で、ダッシュ・波ダッシュ・マイナスなど 7 字は変換表によって
-  写し先が分かれる。hasami は JIS の対応表どおり（MeCab と同じ）「—」「〜」「−」に写し、Windows 由来の文章が使う
-  「―」「～」「－」の別表記を表層形に足す（33 語。「あ〜」と「あ～」のどちらでも感動詞「アー」になる）
-- **空白の文字**: IPAdic の char.def は SPACE に `0x00D0`（Ð）を入れている。ほかの行（タブ・改行）から見て復帰 `0x000D` の
-  書き間違いなので `0x000D` に直す（空白は読み飛ばすので、そのままだと「Ð」が解析結果から消える）
-- **単位の記号**: 全角の「％」は 名詞,接尾,助数詞 の語だが、半角の `%` と `‰` `℃` `℉` `°`（`°C` `°F`）、CJK 互換文字の単位
-  （`㎏` `㎞` `㌢` `㍍` など 170 余り）は辞書に無く、未知の記号（記号,一般）になって句読点と同じ扱いになる。「％」と同じ
-  品詞・文脈 ID・コストの語として読み付きで足す（`㎏` はキログラム、`㌢` はセンチ、`℃` はド）
+1. Unknown symbols become single `記号,一般` tokens only where no known word starts. This keeps the punctuation in 楽しみたい——。 out of a single noun.
+2. Unknown candidates use MeCab grouping and prefix lengths. Set HIRAGANA to `0 0 2`, ALPHA and NUMERIC to `1 1 1`, and classify `・`, `×` and `÷` as symbols. In 33,000 news lines the proportion of IPAdic tokenizations matching MeCab rose from 64.7% to 88.5%. [Katakana compound handling](architecture.md#unknown-words) brought it to 87.7% by splitting compounds.
+3. Seven EUC-JP characters vary by mapping. Use JIS mappings such as —, 〜 and −, plus Windows variants ―, ～ and － as extra surface forms for 33 entries. Both あ〜 and あ～ yield アー.
+4. Correct `0x00D0` in SPACE to `0x000D`. Otherwise the letter Ð disappears as whitespace.
+5. Add readings for `%`, `‰`, `℃`, `℉`, `°`, `°C`, `°F` and over 170 compatibility units such as ㎏, ㎞, ㌢ and ㍍. They share the tag, context ID and cost of ％.
 
-SudachiDict は内容語（名詞・固有名詞・形状詞・連体詞・副詞・接続詞・感動詞・動詞・形容詞）と記号だけを取り込み、
-IPAdic・NEologd・`dict/user` に表層形がある語は落とす。品詞は IPAdic 体系に写し、文脈 ID は IPAdic の left-id.def から
-引く（対応する ID が無い品詞・活用形は取り込まない）。原形は SudachiDict の辞書形なので、活用語の原形が正しくなる
-（「誤っ」→「誤る」、「示し」→「示す」、「読み込み」→「読み込む」）。取り込み範囲はニュース 2 万行で比べて決めた。
+### SudachiDict coverage
 
-| 取り込む範囲 | 追加語数 | 読みが変わる行 | 解析時間（IPAdic + NEologd 比） |
-| --- | --- | --- | --- |
-| 旧方式（変換済み CSV を範囲外 ID ごと取り込み） | +179 万 | 49.3% | 1.75〜1.9 倍 |
-| 全品詞・既存語との重複を残す | +141 万 | 37.8% | 1.22〜1.29 倍 |
-| 名詞・表層形が既存語と同じなら落とす | +24 万 | 5.6% | 1.0 倍 |
-| **内容語 + 記号・表層形が同じなら落とす（採用）** | +40 万 | 7.0% | 1.0〜1.03 倍 |
+Import content words and symbols while rejecting surface forms present in IPAdic, NEologd or custom data. Map tags to IPAdic and contexts through `left-id.def`. Skip unmappable combinations. The Sudachi dictionary form preserves lemmas such as 誤る for 誤っ and 読み込む for 読み込み. The selection used 20,000 news lines.
 
-採用した範囲で読みが変わった箇所を無作為に 60 件見ると、改善 48・悪化 5・同等 7 だった（改善は英単語の読み
-「cafe→カフェ」、複合語「加齢→カレイ」、半角記号が名詞でなく記号になる、など）。
+| Imported entries | Added words | Lines with changed readings | Time vs. IPAdic + NEologd |
+| --- | ---: | ---: | ---: |
+| Earlier CSV conversion including invalid IDs | 1.79 million | 49.3% | 1.75–1.9× |
+| All tags including duplicates | 1.41 million | 37.8% | 1.22–1.29× |
+| Nouns with new surfaces | 240,000 | 5.6% | 1.0× |
+| Content words and symbols with new surfaces (selected) | 400,000 | 7.0% | 1.0–1.03× |
 
-上流の取得版は `scripts/dictionary-sources.json` に記録する（IPAdic・NEologd は git の commit、SudachiDict は
-raw の版と ZIP の SHA-256）。ビルドはこの記録を読み、同じ取得版で作る。
-独自 CSV は `scripts/dictionary-inputs.json` の取得ブランチ（main）を使い、辞書用 CI は毎回その HEAD を取得する。
-CSV の変更は非公開側の main にコミット・push するだけで、公開側の SHA 指定の更新は不要。
-生成した `.hsd` のメタデータ `user_dictionary` には、実際に使った checkout のコミットを記録する。
-取得物は `.dict-src/` に置く。Git のキャッシュは `scripts/dictionary_source_cache.sh` で使う前に検査し、同じ
-コミットで clean なものだけを通信せず再利用する。追跡ファイルの変更・削除、staged、untracked、ignored の
-ファイルがあれば、取得や checkout の前に内容を保持して停止する。通常の `.git` ディレクトリを持つ独立した
-checkout に限り、Git でないディレクトリ・ファイル、親リポジトリ配下のディレクトリ、symlink、linked worktree、
-別の Git common directory を使うものは変更しない。
-必要な入力ディレクトリ（`mecab-ipadic` または `seed`）は、指定版の追跡ファイルが通常ファイルとして実在する
-ことを確かめる。assume-unchanged は拒否し、必要入力の skip-worktree も拒否する。入力外の sparse 除外は許す。
-これは Git の状態と必要入力の実在を検査するもので、任意の Git filter や設定を含めて全内容の同一性を証明するものではない。
-clean な別版を更新するときもリポジトリを削除しない。以前の HEAD は `refs/hasami/source-cache/<元SHA>` に残し、
-必要なら指定の取得元から固定コミットを fetch して detached HEAD へ移る。既存の origin、ローカルブランチは変更しない。
-停止した場合はキャッシュを調べるか、別の `--src` を指定する。初回の取得が失敗した場合も残った path は自動削除しない。
-中間成果物（repair を掛ける前の辞書、SudachiDict の
-変換結果など）は実行ごとの作業ディレクトリに作って終了時に消すので、`dict/` の配布辞書のほかには残らない。
-repair を手で試し直すために repair 前の辞書が要るときは、`scripts/build-dict.sh --keep-intermediate` で
-`.dict-src/build/*.base.hsd` に残す。
-3 辞書の作り直しは取得済みなら 5 分ほどで終わる（うち SudachiDict の変換が 3 分、最大 RSS は約 3GB）。
+Of 60 randomly inspected changes under the selected rule, 48 improved, five worsened and seven were equivalent. Improvements included cafe → カフェ and 加齢 → カレイ.
 
-### 上流の最新版への自動更新
+### Source cache and provenance
 
-GitHub Actions の **Update Dictionary Sources**（`.github/workflows/dict-update.yml`）は毎日 JST 11:23 と
-リリースの開始時に、IPAdic・NEologd の最新 HEAD と、Sudachi の公式 raw 配布先の最新の版を取得する。
-Sudachi は small/core の ZIP が両方公開されている版を選ぶので、Python パッケージだけの `20260723.1` の
-ような更新と raw 辞書の版を混同しない。毎回 ZIP の実体から SHA-256 を計算し、同じ版の差し替えも検出する。
+`scripts/dictionary-sources.json` pins the upstream Git commits and the Sudachi raw version and ZIP hashes. CI retrieves the current main branch for private inputs and records the actual commit in `user_dictionary` metadata. Changes to private CSVs require no public commit pin.
 
-commit・版・SHA-256 のどれかが変わったら、3 辞書の構築・全件検証・受け入れテストを実行し、推奨辞書から
-文分割の例外表を生成する。通常の CI も通った後、取得版の JSON と例外表だけを既定ブランチへ自動コミットする。
-差分がなければコミットせず、検証に失敗した場合や push が競合した場合も更新しない。`.hsd` は artifact に保存し、
-コミットしない。自動コミットの push では通常の CI が起動しないため、コミット前のワークフロー内で検査を回す。
+`scripts/dictionary_source_cache.sh` reuses a clean, matching checkout in `.dict-src/` without network access. Modified, deleted, staged, untracked or ignored files stop the update. Only standalone checkouts with a normal `.git` directory qualify. Links, linked worktrees, separate common directories, nested directories without their own repository and non-repositories are left alone.
 
-Release はこの更新の完了後、そのコミットから版を上げてタグを作る。バイナリと配布辞書は、同じタグに記録した
-取得版と例外表で作る。毎日の辞書更新だけでリリースを公開することはない。
+Required tracked inputs under `mecab-ipadic` or `seed` must exist as regular files. The check rejects assume-unchanged and required skip-worktree files. Sparse exclusions outside the inputs are allowed. Git status and file presence cannot establish byte identity under arbitrary filters.
+
+Updating a clean cache saves the previous HEAD under `refs/hasami/source-cache/<previous-SHA>`, fetches the pinned commit when needed, and checks it out detached. Local branches and origin remain unchanged. Inspect a failed cache or supply a separate `--src`. Failed first downloads are left in place.
+
+Intermediate files normally disappear at exit. Use `scripts/build-dict.sh --keep-intermediate` to retain `.dict-src/build/*.base.hsd` for repair experiments. One cached rebuild took about five minutes, including three minutes for Sudachi conversion, at about 3 GB peak RSS.
+
+### Upstream updates
+
+**Update Dictionary Sources** runs at 11:23 JST daily and at release startup. It resolves both Git heads and the latest raw Sudachi version with small and core ZIPs. It recomputes both hashes to catch replacements. Python-only releases such as 20260723.1 do not determine the raw version.
+
+When inputs change, the workflow builds and verifies all three dictionaries, runs acceptance tests, regenerates exceptions and checks ordinary CI before committing only the source JSON and exception file to the default branch. An unchanged result, failed check or push conflict produces no update. The bot push does not start normal CI. Daily updates do not publish releases. Release tags the checked revision after bumping the version.
 
 ```bash
-gh workflow run dict-update.yml              # 最新を検証し、差分があれば自動コミット
-gh workflow run dict-update.yml -f dry_run=true  # 検証・artifact の保存まで。push はしない
+# Request validation only, with artifacts but no push
+gh workflow run dict-update.yml -f dry_run=true
 
-# 手元で最新版の記録を更新する（コミットは行わない）
+# Update the local record and rebuild without committing
 mise exec -- python3 scripts/dictionary_sources.py update
 make dict
 ```
 
-辞書を変える PR では、GitHub Actions の Build Dictionaries（`.github/workflows/dict-build.yml`）をブランチで動かすと、
-リリースと同じ手順（作る → 全件の検証 → 受け入れテスト → 例外表との照合 → 圧縮 → 目録）で作った辞書を artifact で
-受け取れる。辞書はコミットしない。
-
-辞書用 CI はシークレットに設定した読み取り専用 deploy key で、
-JSON に記録した非公開リポジトリのコミットを取得する。Release と Update Dictionary Sources も
-同じ鍵を明示的に渡す。通常の CI や fork の pull request では非公開 CSV や鍵を取得しない。
-artifact と公開リリースにはビルド済み辞書を載せ、CSV と `.git` は載せない。
-Cargo のソースパッケージからも `dict/` を除外する。
+For dictionary pull requests, run **Build Dictionaries** on the branch. The workflow builds, verifies, runs acceptance tests, checks exceptions, compresses and creates a catalog. A read-only deploy key is available only to dictionary workflows. Ordinary CI and fork pull requests do not receive private inputs or keys. Keep CSVs and Git state out of artifacts, releases and source packages.
 
 ```bash
-gh workflow run dict-build.yml --ref <ブランチ>
-gh run download <run-id> -n dictionaries -D /tmp/dicts   # 辞書は /tmp/dicts/dict/ に入る
+gh workflow run dict-build.yml --ref <branch>
+gh run download <run-id> -n dictionaries -D /tmp/dicts
 ```
 
-`dict/user/*.csv` には `#` で始まるコメント行を書ける。`#` で始まってもエントリの列数（13 列）が
-そろった行は語として読む（NEologd には `#` で始まるハッシュタグの語がある）。
+In `dict/user/*.csv`, lines starting with `#` can be comments. A complete 13-field record starting with `#` is still an entry, allowing hashtags.
 
-## 辞書の手動構築
-
-MeCab形式の辞書から直接ビルドすることもできます。
+## Manual builds
 
 ```bash
-# MeCab形式CSV ディレクトリから辞書をビルド
+# Build from a directory of MeCab CSV files
 hasami build --input ./ipadic/ --output dict.hsd
 
-# 既存辞書にCSVを追加マージ
+# Merge CSV entries into an existing dictionary
 hasami merge --dict dict.hsd --input custom_words.csv
 hasami merge --dict dict.hsd --input ./extra_dict/ --output merged.hsd
 
-# メタデータ（辞書名・品詞体系・上流の版）を付ける
+# Record the dictionary name, tag set and upstream version
 hasami build --input ./unidic/ --output unidic.hsd --meta pos_scheme=unidic --meta sources=unidic-cwj@202512
 
-# 辞書の情報と全件検証、MeCab 形式 CSV（活用型・活用形付き）への書き出し
+# Inspect and verify the dictionary, then export MeCab CSV with inflections
 hasami info --dict dict.hsd --verify
 hasami export --dict dict.hsd --output lex.csv
 ```
 
-`export`・`export-sentence-exceptions`・`dict manifest` の出力先には、入力辞書とは別のファイルを指定する。
-同じファイルへのリンクも拒否する。`dict manifest` は目録に載せる圧縮版も保護する。
-独自の目録では、辞書名・配置後のファイル名・圧縮ファイル名をそれぞれ一意にする。
-同名の圧縮ファイルが複数の項目にあると、`dict install` でどの辞書を配置すべきか判別できない。
+Use separate outputs for `export`, `export-sentence-exceptions` and `dict manifest`. Links back to inputs are rejected, including links to compressed assets for the catalog. Give each dictionary, installed file and compressed file a unique name. Also use distinct input and output directories with `scripts/convert-unidic-csv.py` to avoid overwriting an input CSV.
 
-UniDic の CSV を `scripts/convert-unidic-csv.py` で変換するときも、入力と出力のディレクトリを分ける。
-出力先が入力 CSV のいずれかを指す場合は、対象ファイルを切り詰める前に停止する。
+## HSD format
 
-## 辞書形式 (.hsd)
+HSD v6 uses a 64-byte header, a section table and 64-byte-aligned sections. Memory mapping allows a roughly 1 ms load that checks the header and small tables. Only accessed pages need to be read. [Embedded dictionaries](rust-api.md#embed-a-dictionary) can use `Dictionary::from_static` without a copy.
 
-`.hsd` は v6 形式（64 バイトのヘッダ + セクション表 + 64 バイト境界のセクション）。mmap してそのまま参照するので、
-ロードはヘッダと小さな表の検査だけで 1ms 前後、解析で触れたページだけが読み込まれる。実行ファイルに埋め込んだ辞書も、
-`Dictionary::from_static` で複製せずに同じく参照する（[rust-api.md](rust-api.md) の「実行ファイルに辞書を埋め込む」）。
+Surface forms use a character-based double-array trie with compressed tails. Ordinary entries need four bytes if every left context equals its right context, otherwise six. Grammar records share tags and inflection data. Deduplicated feature records reference this grammar and store readings, pronunciations and lemmas. Only selected tokens need decoding.
 
-- 表層形は文字単位の double-array trie（単独の末尾は圧縮）に持つ。通常エントリの左右文脈IDがすべて同じ辞書は1件4バイト、それ以外は6バイト
-- 品詞・活用型・活用形の組は文法表に共有する。素性レコードにはその番号と読み・発音・原形を重複排除して持ち、最良パスの語だけ復号する
-- 辞書の中身はメタデータ（`hasami info` で表示）に名前・品詞体系・上流の版・掛けた repair が残る
-- 壊れたファイルはロード時・解析時に `DictError` になる（panic しない）。全件の検査は `hasami info --verify`
-- 形式の版が違う `.hsd` は読めない（作り直しを案内するエラーになる）。`scripts/build-dict.sh`（または `hasami build`）で作り直す
-- 書き出しは一時ファイルに書いてから rename で差し替える。読み込み中の辞書ファイルを直接書き換えてはいけない。
-  build / merge / repair の一時ファイルは排他的に新規作成し、同名がすでにある場合はエラーにする。
-  その場合、既存の一時ファイルと出力先は変更しない
+`hasami info` shows names, tag sets, upstream versions and repairs. Use `hasami info --verify` for complete validation and `try_tokenize` for fallible analysis. Rebuild incompatible files with `scripts/build-dict.sh` or `hasami build`. Writers create temporary files exclusively and rename them into place. Never overwrite a mapped dictionary in place.
 
-`--prune-dominated`（build / merge / repair）は、表層形・左右の文脈 ID・素性（品詞、活用型、活用形、原形、読み、発音）が
-すべて同じ候補のうち、コストが最小の 1 件だけを残す。同点なら先に登録した候補を残す。
-「こんな風に」の「風」をフウと読むような文脈補正で別の候補を使えるため、解析結果（1-best）は変わらない。
-除去済みの辞書は merge・repair の入力にできない。配布辞書には掛けていない。
+`--prune-dominated` keeps the cheapest candidate per identical surface, left and right contexts and full features. Ties retain the earliest entry. Alternatives needed by contextual reading rules remain available. Pruned output preserves the best path but cannot serve as input to merge or repair. Distributed dictionaries are unpruned.
 
-形式の設計・試したこと・計測は [hsd-format.md](hsd-format.md)、v6の変更点は [hsd-v6.md](hsd-v6.md)、素性の文法共有は [hsd-v5.md](hsd-v5.md) にまとめてある。
+See [experiments and measurements](hsd-format.md), [v6 changes](hsd-v6.md) and [shared grammar in v5](hsd-v5.md).
 
-## 配布辞書のライセンス
+## Dictionary licenses
 
-リリースに添付している配布辞書は、以下のソースから構築されています。各辞書の著作権・ライセンスにしたがってご利用ください。
-ライセンスの全文はリリースにも `THIRD_PARTY_LICENSES.md` として添付しています。辞書を再配布するときは、このファイルを一緒に配ってください。
+Redistribute `THIRD_PARTY_LICENSES-<version>.md` from the release with the dictionaries. See the [full notices](../THIRD_PARTY_LICENSES.md).
 
-### IPAdic (`ipadic.hsd`, `ipadic-neologd.hsd`)
+### IPAdic
 
-[MeCab用IPAdic](https://taku910.github.io/mecab/#download) (2.7.0-20070801) を基に構築。
+The base is [MeCab IPAdic](https://taku910.github.io/mecab/#download) 2.7.0-20070801. See also [NAIST-jdic](https://ja.osdn.net/projects/naist-jdic/).
 
 > Copyright 2000, 2001, 2002, 2003 Nara Institute of Science and Technology. All Rights Reserved.
 >
@@ -301,11 +207,9 @@ UniDic の CSV を `scripts/convert-unidic-csv.py` で変換するときも、�
 >
 > Each User may also freely distribute the Program, whether in its original form or modified, to any third party or parties, PROVIDED that the provisions of Section 3 ("NO WARRANTY") will ALWAYS appear on, or be attached to, the Program, which is distributed substantially in the same form as set out herein and that such intended distribution, if actually made, will neither violate or otherwise contravene any of the laws and regulations of the countries having jurisdiction over the User or the intended distribution itself.
 
-詳細は [NAIST-jdic](https://ja.osdn.net/projects/naist-jdic/) を参照してください。
+### mecab-ipadic-NEologd
 
-### mecab-ipadic-NEologd (`ipadic-neologd.hsd`)
-
-[mecab-ipadic-NEologd](https://github.com/neologd/mecab-ipadic-neologd) のシードデータを IPAdic に統合。
+The NEologd dictionaries merge [seed data](https://github.com/neologd/mecab-ipadic-neologd) with IPAdic. The IPAdic terms also apply.
 
 > Copyright 2015-2019 Toshinori Sato (@overlast)
 >
@@ -321,21 +225,17 @@ UniDic の CSV を `scripts/convert-unidic-csv.py` で変換するときも、�
 > See the License for the specific language governing permissions and
 > limitations under the License.
 
-NEologd は Apache License 2.0 に加え、IPAdic のライセンス条件も適用されます。
+### SudachiDict
 
-### SudachiDict (`ipadic-neologd-sudachi.hsd`)
-
-[SudachiDict](https://github.com/WorksApplications/SudachiDict) の raw 辞書ソース（small + core）の語彙データを変換して構築。統合辞書では品詞体系と文脈 ID を IPAdic に写しています。
+The combined dictionary converts [SudachiDict](https://github.com/WorksApplications/SudachiDict) small and core raw vocabulary to IPAdic tags and contexts. It contains data from UniDic (BSD 3-Clause) and NEologd (Apache 2.0).
 
 > Copyright (c) 2017-2023 Works Applications Co., Ltd.
 >
 > Licensed under the Apache License, Version 2.0
 
-SudachiDict には UniDic（BSD 3-Clause）および NEologd（Apache 2.0）由来のデータが含まれます。詳細は [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) を参照してください。
+### UniDic
 
-### UniDic (`dict/unidic-cwj.hsd`, `dict/unidic-csj.hsd` — ローカルビルド時)
-
-[UniDic](https://clrd.ninjal.ac.jp/unidic/) を基に構築。CWJ（現代書き言葉 202512）および CSJ（現代話し言葉 202512）。リポジトリには同梱されず、`make dict-unidic-cwj` / `make dict-unidic-csj` でビルドした場合に適用されます。
+Local builds use [UniDic](https://clrd.ninjal.ac.jp/unidic/) CWJ and CSJ 202512. The written and spoken dictionaries are not bundled. See the [download page](https://clrd.ninjal.ac.jp/unidic/download.html) for the available licenses.
 
 > Copyright (c) 2011-2021, The UniDic Consortium
 >
@@ -347,7 +247,3 @@ SudachiDict には UniDic（BSD 3-Clause）および NEologd（Apache 2.0）由�
 > - BSD License (3-clause)
 >
 > You may choose any of the above licenses.
-
-UniDic は GPL v2 / LGPL v2.1 / BSD 3-clause のトリプルライセンスです。商用利用の場合は BSD ライセンスを選択できます。
-
-詳細は [UniDic ダウンロードページ](https://clrd.ninjal.ac.jp/unidic/download.html) を参照してください。

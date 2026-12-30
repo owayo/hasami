@@ -1,50 +1,52 @@
-# 形態素解析器の比較（2026-12-26）
+# Morphological analyzer comparison, 2026-12-26
 
-[README の比較表](../../../README.md#ベンチマーク)の測定記録。表の時間は中央値、1 周は『坊っちゃん』の全 482 行。前回の [Windows での記録](../../benchmark.md#2026-10-27-の-api-比較)とは機種も版も異なる。
+[日本語](README.ja.md) | English
 
-## 条件
+The [API comparison](../../benchmark.md#api-and-startup-costs-on-2026-12-26) uses medians. Each pass covers all 482 lines of *Botchan*. The [Windows run](../../benchmark.md#api-comparison-on-2026-10-27) used different hardware and versions.
 
-Apple M2（8 コア）、メモリ 24 GiB、macOS 27.3.1 arm64。Rust 1.99.0、Python 3.14.8、Temurin 27+35、hyperfine 2.0.0。解析を呼ぶスレッドは 1 本で CPU は固定していない。事前の出力検査でファイルを読み、OS のページキャッシュを残して測定した。キャッシュが冷えた状態は未測定。
+## Environment
 
-**計測中にほかの処理の負荷が変動した。** 同じ設定でも全行の時間が大きく延びた回がある。遅い回を含めてすべて集計した。中央値の小さな差から実装の速さを順位付けする用途には向かない。
+Apple M2 (eight cores), 24 GiB, macOS 27.3.1 arm64, Rust 1.99.0, Python 3.14.8, Temurin 27+35, hyperfine 2.0.0. One unpinned thread called each analyzer. Verification warmed the OS page cache. Cold-cache performance was not measured.
 
-| 設定 | 実装 | 辞書 |
+**System load varied.** All passes, including unusually slow ones, count toward the results. Small differences between medians do not establish a reliable ranking.
+
+| Configuration | Implementation | Dictionary |
 | --- | --- | --- |
-| hasami / hasami-python | [計測時の main 975bbe2](https://github.com/owayo/hasami/commit/975bbe208a14fd76ff1ec1ae0ed4e7ea97d11647) から Rust と公式 PyO3 拡張をビルド | [v26.12.104 の配布辞書](https://github.com/owayo/hasami/releases/tag/v26.12.104)（HSD v6）。ipadic、neologd、merged はそれぞれ ipadic、ipadic-neologd、ipadic-neologd-sudachi |
-| mecab / mecab-python | [MeCab](https://taku910.github.io/mecab/) 0.996 C API、[mecab-python3](https://pypi.org/project/mecab-python3/1.0.12/) 1.0.12 | IPAdic 2.7.0-20070801（UTF-8） |
-| sudachi-java-A | [Sudachi](https://github.com/WorksApplications/Sudachi) 0.8.2、`-Xms256m -Xmx1g` | [SudachiDict core 20261015](https://pypi.org/project/SudachiDict-core/20261015/) V1、A モード |
-| sudachi-rs-A / sudachi-python-A | [sudachi.rs](https://github.com/WorksApplications/sudachi.rs) 0.7.0、[SudachiPy](https://pypi.org/project/SudachiPy/0.7.0/) 0.7.0 | Java と同一のファイルと分割モード |
+| hasami / hasami-python | Rust and official PyO3 bindings from [975bbe2](https://github.com/owayo/hasami/commit/975bbe208a14fd76ff1ec1ae0ed4e7ea97d11647) | [v26.12.104](https://github.com/owayo/hasami/releases/tag/v26.12.104), HSD v6. The labels ipadic, neologd and merged denote ipadic, ipadic-neologd and ipadic-neologd-sudachi. |
+| mecab / mecab-python | [MeCab](https://taku910.github.io/mecab/) 0.996 C API and [mecab-python3](https://pypi.org/project/mecab-python3/1.0.12/) 1.0.12 | IPAdic 2.7.0-20070801 (UTF-8) |
+| sudachi-java-A | [Sudachi](https://github.com/WorksApplications/Sudachi) 0.8.2, `-Xms256m -Xmx1g` | [SudachiDict core 20261015](https://pypi.org/project/SudachiDict-core/20261015/), V1, mode A |
+| sudachi-rs-A / sudachi-python-A | [sudachi.rs](https://github.com/WorksApplications/sudachi.rs) 0.7.0 and [SudachiPy](https://pypi.org/project/SudachiPy/0.7.0/) 0.7.0 | Same file and mode as Java |
 
-hasami 本体の版は 26.12.104。今回の保守変更を取り込む前のコードを測った。hasami の ipadic には[独自の修復・追加](../../../README.md#辞書)があり、MeCab の IPAdic と内容が異なる。測定結果には語彙・分割単位・返す情報の違いが反映される。
+The hasami build identified itself as 26.12.104 and predates the subsequent maintenance changes. Its [corrected IPAdic](../../../README.en.md#dictionaries) differs from MeCab’s. Vocabulary, segmentation and output fields all affect the results.
 
-## 入力と検査
+## Input and checks
 
-青空文庫の夏目漱石『[坊っちゃん](https://www.aozora.gr.jp/cards/000148/card752.html)』の本文を Shift_JIS から UTF-8 に変換した。ルビと注記を除き、章見出しと日付を残し、空でない段落を 1 行ずつ記録した。265,281 バイトで、[原本の URL・利用条件・変換記録](../analyzer-comparison-20261004-main/corpus-manifest.json)は前回と同じ。入力と辞書の SHA-256 は [manifest.json](manifest.json) に記録した。
+The input is Natsume Sōseki’s [*Botchan*](https://www.aozora.gr.jp/cards/000148/card752.html) from Aozora Bunko, converted from Shift_JIS to UTF-8. Ruby annotations and editorial notes were removed, chapter headings and dates retained, and each nonempty paragraph placed on its own line. The 265,281 bytes follow the earlier [source, terms and conversion process](../analyzer-comparison-20261004-main/corpus-manifest.json). See [manifest.json](manifest.json) for input and dictionary SHA-256 values.
 
-各行の改行を除き、行ごとに解析した。位置は行頭を 0 とする UTF-8 バイト単位で、終端は含まない。空文字列と空白だけのトークンを集計から外し、表層と原文の一致、範囲の重複、非空白部分の欠落を検査した。各周の検査値は各トークンの表層、区切りの 0xff、開始と終端（各 8 バイト、リトルエンディアン）の順に FNV-1a 64 で計算した。
+Each line excludes its newline and starts at UTF-8 byte zero. End positions are exclusive. Checks exclude empty and whitespace-only tokens, verify surface text and reject overlaps and missing non-whitespace characters. Each pass computes FNV-1a 64 over each surface form, a `0xff` delimiter and the start and end offsets as eight-byte little-endian integers.
 
-各ネイティブ実装と Python 版で辞書を共有した 5 組について、全行の表層・開始・終端・品詞・読み・原形が一致した。SudachiPy の照合相手は sudachi.rs。検査結果は manifest の `binding_output_comparisons` にある。
+For all five native and Python pairs sharing a dictionary, surfaces, start and end offsets, tags, readings and lemmas matched on every line. SudachiPy was compared with sudachi.rs. See `binding_output_comparisons` in the manifest.
 
-## 時間とメモリの測り方
+## Time and memory
 
-- 各構成を新しいプロセスで 6 ラウンド実行した。実行順の先頭を毎回ずらし、1 回おきに反転した。ロードはランタイムの起動と import が済んでから辞書と解析器の準備まで。初回まではロード開始から先頭 1 行の結果を消費するまで。どちらも 6 標本で、mmap 全ページの読み込みは要求しない。
-- 初回の後、全行を 5 周してから 10 周を測定した。全行の時間は各構成 60 標本で、IQR は第 3 四分位数と第 1 四分位数の差。解析、表層と位置の取得、検査値の計算を含む。入力ファイルの読み込みと JSON 出力は含まない。Python はオブジェクト生成、属性取得、UTF-8 変換と検査ループも含む。Java の JIT と GC は動作したままで、反復中の変動も含む。
-- RSS は API を測るプロセス全体の最大常駐メモリで、各ラウンド 1 標本。ランタイムや辞書の参照済みページを含む。
-- 起動込みの欄は共通の測定プログラムを [hyperfine](https://github.com/sharkdp/hyperfine) の `--shell=none --warmup 2 --runs 10` で実行した。プロセス起動、入力、ロード、先頭 1 行の初回解析、全行 1 周、測定用 JSON の出力と終了までを含む。各製品の標準 CLI は測っていない。CPU 時間は同区間のプロセス全体の値で、補助スレッドが並列に動く場合は経過時間を超える。
+- Six rounds used a fresh process per configuration. Each round shifted the starting position and every other round reversed the order. Load timing starts after runtime initialization and imports. Time to first result also includes consuming the first line. Both metrics have six samples. Loading does not force all mapped pages into memory.
+- After the first result, each process ran five warm-up passes and ten timed passes. Each configuration has 60 full-pass samples. The interquartile range (IQR) is the third quartile minus the first. Timing includes analysis, surface and offset access and verification. Input I/O and JSON output fall outside this interval. Python timing includes object creation, attribute access, UTF-8 conversion and verification. Java JIT compilation and garbage collection remained enabled.
+- Peak RSS covers the entire API process, including the runtime and dictionary pages touched. Each round yielded one sample.
+- [hyperfine](https://github.com/sharkdp/hyperfine) ran the common harness with `--shell=none --warmup 2 --runs 10`. This measures startup, input, loading, the first line, one full pass, result JSON and process exit. The harness calls the APIs directly. CPU time covers the same interval and may exceed elapsed time when helper threads run concurrently.
 
-## 分割と素性の回帰確認
+## Regression checks
 
-[6 文の期待値](../analyzer-comparison-20261004-main/regression-fixture.jsonl)を使った結果は [accuracy.json](accuracy.json) にある。境界は行末以外の終了位置、区間は開始と終了の組で評価した。品詞を共通の大分類にそろえ、区間と各項目の両方が一致した数を、その項目の注釈数で割った。欠落も分母に含める。読みと原形は句点を除いた 19 語だけに注釈がある。人による注釈レビューは未実施で、『坊っちゃん』には正解を付けていない。一般の文章に対する精度は評価していない。
+[accuracy.json](accuracy.json) records the [six-sentence fixture](../analyzer-comparison-20261004-main/regression-fixture.jsonl). Boundaries exclude the last token end on each line. Span scores require matching both offsets. Tags use shared coarse categories. For each attribute, the score counts matches on correct spans divided by the annotation count, including omissions. Only 19 non-punctuation tokens have reading and lemma annotations. The fixture has no human review and *Botchan* has no gold annotations here. These tests do not measure general accuracy.
 
-## 保存値からの再集計
+## Recalculate the table
 
-リポジトリのルートで次を実行する。Python 標準ライブラリだけを使い、測定プログラムや辞書の取得は不要。[API の全反復](api.jsonl) と [hyperfine の測定値](cli.json) から、反復の重複・欠落、行数、バイト数、トークン数、検査値、プロセスの終了コードと時間の単位を確認して表を出力する。
+From the repository root, run this standard-library script. It reads [all API samples](api.jsonl) and [hyperfine results](cli.json), checking for missing or duplicate passes, line and byte counts, token counts, checksums, exit codes and time units. No new benchmark run or dictionary download is needed.
 
-```sh
+```bash
 mise exec -- python docs/measurements/analyzer-comparison-20261226/summary.py
 ```
 
-| 設定 | ロード ms | 初回まで ms | 全行 ms | IQR ms | RSS MiB | 起動込み ms | 同 CPU ms | トークン数 |
+| Configuration | Load ms | First result ms | Full pass ms | IQR ms | RSS MiB | With startup ms | CPU for same interval ms | Tokens |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | hasami-ipadic | 0.259 | 0.306 | 20.866 | 8.427 | 19.1 | 28.920 | 27.241 | 57,108 |
 | hasami-neologd | 0.248 | 0.302 | 24.383 | 14.477 | 81.0 | 33.452 | 31.914 | 56,290 |

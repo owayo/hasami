@@ -1,16 +1,16 @@
-# C から使う
+# Using hasami from C
 
-共有ライブラリを作るには、リポジトリのルートで次を実行する。
+[日本語](c-api.ja.md) | English
+
+Build the shared library from the repository root.
 
 ```bash
 mise exec -- cargo rustc --locked --release --lib --no-default-features --features c-api --crate-type cdylib
 ```
 
-生成先は Linux では `target/release/libhasami.so`、macOS では `target/release/libhasami.dylib`、
-Windows では `target/release/hasami.dll`。`c-api` は `analyzer` を含み、次の例で使う5つの関数を固定名で公開する。
-同じバイナリに固定名を公開できるのは1つの版だけ。v26.12.100 以前は `analyzer` だけで固定名を公開していた。
+The output is `target/release/libhasami.so` on Linux, `target/release/libhasami.dylib` on macOS, or `target/release/hasami.dll` on Windows. The `c-api` feature enables `analyzer` and exports the five functions in the example under fixed symbol names. Only one version can export them in a binary. Through v26.12.100, `analyzer` alone exported those names.
 
-[公開ヘッダ](../include/hasami.h)をインクルードする。次を `sample.c` に保存し、辞書のパスを引数で渡す。
+Include the [public header](../include/hasami.h). Save the example as `sample.c` and pass a dictionary path as the first argument.
 
 ```c
 #include <stdio.h>
@@ -42,25 +42,17 @@ int main(int argc, char **argv) {
 }
 ```
 
-macOS・Linux ではリポジトリのルートでビルドして実行できる。
+On macOS and Linux, compile and run it from the repository root.
 
-```shell
+```bash
 cc -std=c11 -Iinclude sample.c -Ltarget/release -lhasami -Wl,-rpath,"$PWD/target/release" -o sample
 ./sample dict/ipadic-neologd.hsd
 ```
 
-`HasamiToken` のフィールドは `surface`・`start`・`end`・`pos`・`conj_type`・`conj_form`・`base_form`・`reading`・
-`pronunciation`・`is_known`。文字列はすべて UTF-8 のヌル終端。`start` と `end` はバイト位置で、
-入力は終端の NUL を除いて最大 `UINT32_MAX` バイトまで扱える。
+`HasamiToken` exposes `surface`, `start`, `end`, `pos`, `conj_type`, `conj_form`, `base_form`, `reading`, `pronunciation`, and `is_known`. Strings use NUL-terminated UTF-8. Offsets count bytes. The maximum input length is `UINT32_MAX` bytes excluding the terminating NUL.
 
-入力がこの上限を超えた場合や、辞書の参照が不正な場合、読みなどの値の途中に NUL が含まれる場合は、
-結果全体を破棄して空のリストを返す。空入力の正常終了とは `hasami_last_error(handle)` で区別できる。
-`hasami_last_error(handle)` はそのハンドルで最後に行った解析のエラーを返す。
-初回の解析前と解析に成功した後は `NULL` を返す。別のハンドルで解析してもこの値は変わらない。
+An oversized input, invalid dictionary reference, or embedded NUL in a field such as a reading discards the entire result and returns an empty list. Check `hasami_last_error(handle)` to distinguish a failure from a successful empty input. The result is specific to that handle and is `NULL` before the first analysis and after a successful analysis.
 
-`hasami_new` が失敗したときは `hasami_last_error(NULL)` を使う。
-同じスレッドで最後に呼んだ `hasami_new` または `hasami_tokenize` が失敗していれば
-そのエラーを返し、成功していれば `NULL` を返す。
+If `hasami_new` fails, call `hasami_last_error(NULL)`. It reports the most recent call to `hasami_new` or `hasami_tokenize` on the current thread, returning `NULL` if that call succeeded.
 
-メッセージの文字列は呼び出し側で解放しない。同じハンドルで次に解析するかハンドルを解放するまで参照できる。
-`NULL` を渡した場合は、同じスレッドで次に生成・解析するかスレッドが終了するまで参照できる。
+The library owns the message. It remains valid until the next analysis on the same handle or until that handle is freed. For a `NULL` handle, the message lasts until the next creation or analysis on that thread or until the thread exits.

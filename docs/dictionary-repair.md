@@ -1,8 +1,8 @@
-# 辞書の修復
+# Dictionary repair
 
-複数の辞書ソースをマージすると、ソース側の欠陥がそのまま残ることがある。
-`hasami repair` は読み上げや品詞を使う処理で問題になる次のエントリを修復・除去する。
-配布辞書のどれにどの修復を掛けるかは、[dictionaries.md](dictionaries.md) の「辞書のローカルビルド」にある。
+[日本語](dictionary-repair.ja.md) | English
+
+Merged dictionaries can inherit upstream errors in readings, tags and word boundaries. `hasami repair` can correct, remove or reclassify entries, then add CSV data before rebuilding the trie once. See [local builds](dictionaries.md#local-builds) for the repairs used in each release dictionary. The example assumes access to the custom input CSVs.
 
 ```bash
 hasami repair --dict dict/ipadic-neologd-sudachi.hsd \
@@ -20,117 +20,56 @@ hasami repair --dict dict/ipadic-neologd-sudachi.hsd \
     --merge dict/user/english-reading-fixes.csv
 ```
 
-| 対象 | 内容 |
+## Processing order
+
+| Step or option | Effect |
 | --- | --- |
-| `--drop-invalid-context-ids` | 接続行列の範囲外の文脈 ID を持つエントリを削除する。範囲外の ID は接続コスト 0 として扱われ、他の候補に不当に勝つ。推奨辞書には、SudachiDict の文脈 ID のまま混入した重複が 137 万件ある |
-| 確認済みの読みの誤記（常時） | 一般名詞「図形」「預け」と、一段動詞「預ける」の活用形について、読みのヅをズに直す。表層・品詞・原形・活用情報と、正しい発音が一致する候補だけを扱い、発音やコストは変えない。「続く」「縮む」の有効なヅ・ヂや、人名・独自の読みは保持する。`--no-pronunciation-repair` の指定時も適用する |
-| 壊れた発音（常時） | 発音フィールドに表層形が入っているエントリ（SudachiDict 由来）を、同じ (表層形, 読み) を持つ健全なエントリの発音形で置き換える。借用できなければ読みを使い、読みもラテン文字のままなら空にして解析時の読み補完に委ねる。記号（「、」「。」「「」等）は読み・発音に記号そのものを持つ（MeCab・OpenJTalk と同じ）ので変えない。`--no-pronunciation-repair` で省ける（確認済みの読みの誤記の修復は適用する） |
-| `--drop-ortho-variants` | 活用語・機能語と衝突する名詞エントリを削除する。「高い」→「高位(コウイ)」、「学ぶ」→「学部(ガクブ)」等が形容詞・動詞に勝って誤読になるのを防ぐ。代名詞と衝突する 1 文字の人名（「何」→姓の「ガ」）も落とす |
-| `--drop-numeral-misreadings` | 漢数字だけで綴られた固有名詞を削除する。「十五(トウゴ)」「二十八(ツチヤ)」等が数詞に勝つのを防ぐ。「万一」「八百万」のような一般語・副詞は残す |
-| `--drop-elongated-adjectives` | 語末を引き伸ばした形容詞エントリを削除する。SudachiDict は形容詞の原形に「ー」「〜」「～」「っ」「ッ」「い」「ぃ」「イ」「ィ」を足しただけのエントリを 1 語につき 17〜29 件作っており、足した字が次の語の先頭を取り込む。「〜ないって」→「ないっ/て」、「もういい」→「も/ういい(ウイー)」、「上手くいった」→「上手/くいっ/た」、「見てくださいー」→「く/ださいー」。原形のエントリ（表層形 = 原形）がある語だけを落とすので、引き伸ばした表記は「ない」＋「って」のように分かれる。名詞の長音表記（「3Dプリンタ」→「3Dプリンター」）と、引き伸ばすこと自体が語である副詞・感動詞（「ううーーー」「いいいいい」）は残す |
-| `--drop-glued-readings` | かな表層形に別の語の読みがくっついた固有名詞エントリを削除する。NEologd / SudachiDict には、元の行で欄が連結され、読みが名称 1 つを表していないエントリがある（「まるお」→ マルオライフライン、「ふじわら」→ フジワラムービック、「みお」→ ミオシュゴウガール、「クラウスシュルツ」→ クラウスシュルツクラウスシュルツ）。ひらがなの表層形は普通の文の一部にも現れるので、「高まるおそれ」が「高(コー)/まるお(マルオライフライン)/それ」になる。かなだけの表層形について、読みが表層形のカタカナ化で始まり、続きに引き伸ばしの字以外を含むものを落とす。語末の長音を省いた表記ゆれ（「オッケ」→ オッケー、「そだね」→ ソダネー）は残し、読みを表層形から導けない漢字入りの表層形は対象にしない |
-| `--remove <CSV>` | CSV に列挙したエントリを削除する。列は `表層形,読み,品詞,削除理由`。3 列目の品詞 (例 `"名詞,固有名詞,人名"`) を書くと、その品詞で始まるエントリだけを消す。品詞は `,` で区切った要素ごとに前から比べる。品詞が空なら品詞を問わず消す。4 列目は行ごとの説明で、削除判定には使わない。既存の 2・3 列形式も読める。どのエントリにも当たらなかった行は件数と例を表示する |
-| `--drop-sentence-like-nouns <IPAdic の .hsd>` | 文や句を 1 語の名詞にしたエントリ（NEologd の「どうでしょう」「作りました」「好きだ。」「一緒に」「…。」や、機能語・活用形と同じ形の表記ゆれ「ありません」= 有馬線、「および」= お呼び）を削除する。判定は下の「文や句の名詞の削除」。参照する IPAdic 単体の辞書自身の語は削除しない（接続行列は問わない） |
-| `--drop-quantity-nouns <IPAdic の .hsd>` | 表層形が数と単位の記号だけの「名詞,固有名詞,一般」（NEologd の「50%」「0.1℃」「30℃」）を削除し、数（名詞,数）と単位（名詞,接尾,助数詞）に分かれるようにする。判定は下の「数と単位の組の削除」。人名・組織（「100%ORANGE」「4℃」）は残す |
-| `--demote-common-proper-nouns <IPAdic の .hsd>` | NEologd が「名詞,固有名詞,一般」で登録した一般語（成果物・多角的・可視化・安全性・担当者 等）を一般名詞に降格する。判定は下の「一般語の固有名詞の降格」。参照する IPAdic 単体の辞書は、修復する辞書と同じ接続行列を持つこと（配布辞書どうしなら同じ） |
-| `--merge <PATH>` | 修復後に MeCab 形式 CSV を追加マージする。trie の再構築が 1 回で済むので、`repair` と `merge` を続けて実行するより速い |
+| `--drop-invalid-context-ids` | Discard entries outside the connection matrix before they can supply pronunciations. Invalid IDs can produce artificially cheap connections. |
+| Confirmed reading errors | Change ヅ to ズ for verified forms of 図形, 預け and 預ける. Require matching grammatical features, lemma and pronunciation. Retain cost and pronunciation. This runs even with `--no-pronunciation-repair`. |
+| Pronunciation repair | For a pronunciation copied from the surface, borrow a valid pronunciation with the same surface and reading. Otherwise use the reading or clear a Latin-only value for later completion. Preserve punctuation. Skip with `--no-pronunciation-repair`. |
+| `--drop-ortho-variants` | Remove noun variants that overshadow inflected words or function words, such as 高い read as 高位 and 学ぶ as 学部. Also remove single-character names that collide with pronouns. |
+| `--drop-numeral-misreadings` | Remove proper names made entirely of kanji numerals, such as 十五 read as トウゴ. Keep ordinary forms such as 万一 and 八百万. |
+| `--drop-elongated-adjectives` | Remove stretched adjective endings that consume the first character of the next word. |
+| `--drop-glued-readings` | Remove kana names whose reading begins with the surface in katakana but continues with another reading. Preserve lengthening variants such as オッケ → オッケー. Skip kanji spellings. |
+| `--remove <CSV>` | Match surface and reading, optionally restricting the original tag by its comma-separated prefix. |
+| `--drop-sentence-like-nouns <IPAdic.hsd>` | Remove nouns that absorb grammatical phrases or complete sentences. |
+| `--drop-quantity-nouns <IPAdic.hsd>` | Remove generic proper nouns consisting of a number and unit symbol. |
+| `--demote-common-proper-nouns <IPAdic.hsd>` | Reclassify ordinary compounds using a reference dictionary with the same connection matrix. |
+| `--merge <PATH>` | Add MeCab CSV entries after deletion and reclassification, so new entries are exempt from both. |
 
-処理は「範囲外 ID の削除 → 確認済みの読みの誤記の修復 → 壊れた発音の修復 → `--drop-ortho-variants`・`--drop-numeral-misreadings`・
-`--drop-elongated-adjectives`・`--drop-glued-readings` → `--remove` →
-`--drop-sentence-like-nouns` → `--drop-quantity-nouns` → `--demote-common-proper-nouns` → `--merge`」の順に行う。
-範囲外 ID のエントリを発音の借用元に使わないよう、最初に落とす。削除リストは上流の辞書の品詞で書くので降格より先に、
-`--merge` で足す語は削除・降格の対象にしないので最後に適用する。
+Rows in a removal file contain `surface,reading,part of speech,reason`. Older two- and three-column rows also work. Quote a tag such as `"名詞,固有名詞,人名"`. An empty tag matches any part of speech. Quote surfaces to preserve surrounding spaces or a leading `#`. Quoted reasons can span lines and do not affect matching. Diagnostics identify the starting line and include counts and examples of unmatched rows.
 
-削除リストでは、表層形の前後の空白や先頭の `#` を残す場合は、表層形を二重引用符で囲む。
-削除理由も二重引用符で囲めば、改行を含められる。エラーや一致しなかった規則の行番号はレコードの開始行を示す。
+The private inputs under `dict/user-remove/` and `dict/user/` supply removals and additions. Dictionary CI follows main as specified in `scripts/dictionary-inputs.json`. Both `make dict-neologd` and `make dict-sudachi` finish with these repairs. To repair an existing distribution in place, `make dict-repair DICT=...` uses `dict/ipadic.hsd` as the reference without adding the user entries again.
 
-非公開リポジトリから取得した `dict/user-remove/` に削除リスト、`dict/user/` に追加エントリを置く。
-取得ブランチは `scripts/dictionary-inputs.json` に記録し、辞書用 CI は main の HEAD を使う。取得手順は
-[dictionaries.md](dictionaries.md) の「辞書のローカルビルド」を参照。
-`make dict-neologd` / `make dict-sudachi` は最後にこの修復を実行する。配布辞書をその場で直すなら
-`make dict-repair DICT=...`（`dict/user` は配布辞書に追加済みなので足し直さない。文や句・数と単位の組の名詞の削除と
-降格の参照には `dict/ipadic.hsd` を使う）。
+Build, merge and repair reject invalid context IDs before constructing the trie. Build reads `matrix.def` first, so it can report the CSV line. For an older dictionary, repair it with `--drop-invalid-context-ids`.
 
-`hasami build` / `merge` / `repair` は、trie を作る前に全エントリの文脈 ID が接続行列の範囲内かを検査する。
-範囲外があればエラーで止まるので、既存の辞書は `--drop-invalid-context-ids` を付けて修復する。
-`build` は matrix.def を CSV より先に読むので、CSV の行番号付きでエラーになる。
+### Pronunciation safeguards
 
-同じ表層形・読みから動詞・固有名詞へ発音を直接借りるときは、選択した発音を実際に持つ健全な借用元に、
-助詞・助動詞が一つでもあれば借用を控える。動詞「へ」「は」へ助詞のエ・ワを移したり、
-固有名詞へ助動詞の活用による促音を移したりするのを防ぐ。同じ発音を持つ非機能語が併存する場合も借用しない。
-これは再修復時に、普通名詞・副詞が前回借りた機能語の発音を動詞・固有名詞へ移すのを防ぐための保守的な制約である。
-選択した発音を持つ助詞・助動詞が無ければ、非機能語の間では異なる品詞からの借用も認める。
-普通名詞・副詞・助詞・助動詞などへの借用は従来どおりにし、方向を表す「へと」で普通名詞の「へ」が選ばれた場合のエや、
-副詞「とう」のトーを保つ。
-旧処理で別品詞の発音を書き込んだ辞書に修復を再適用しても、元の発音は復元できない。
-元のCSVか未修復の中間辞書から通常の手順で作り直す。
+For verbs and proper nouns, reject a proposed pronunciation if any healthy donor with that pronunciation is a particle or auxiliary. This prevents は and へ from inheriting ワ and エ and prevents a second repair from propagating a borrowed reading through another noun. Other non-function words can still share readings. To undo a previously incorrect repair, rebuild from CSV or an unrepaired intermediate file.
 
-短い語の発音を組み合わせるときは、末尾まで分割できる最長の語を各位置で優先する。
-同じ長さの語に複数の読みが当てはまり、つないだ発音が異なる場合は合成を見送る。
-たとえば「小売」に対して「小（コ）＋売（ウリ）」と「小（コウ）＋売（リ）」がともに成立し、
-発音が「コウリ」と「コーリ」に分かれる場合、候補の順序でどちらかに決めることはしない。
+When composing pronunciations, prefer the longest component that still permits a complete segmentation. If equally long matches yield different pronunciations, leave the compound unchanged. For example, 小売 could produce コウリ or コーリ. In equal-length katakana strings, repair a corrupted ウ before ァ, ィ, ェ or ォ, as in ーェア → ウェア. Leave personal names and unrelated vowel lengths alone.
 
-カタカナだけの発音でも、読みの「ウ＋ァ・ィ・ェ・ォ」が同じ位置で「ー＋同じ小書き母音」へ壊れた箇所は修復する。
-たとえば読み「ウェア」に対する発音「ーェア」は「ウェア」へ戻す。字数が同じカタカナ列だけを照合し、
-ほかの位置の長音・音便と読み・品詞・コストは変えない。人名に分類されたエントリは、この補正の対象にしない。
+## Nouns that contain sentences or phrases
 
-## 文や句の名詞の削除
+NEologd can register a complete title or slogan as one noun. This can hide negation, auxiliary verbs and sentence-final particles. Spelling variants can also turn ありません into a name for 有馬線. The filter analyzes nouns containing hiragana or sentence punctuation with standalone IPAdic. A matching reference entry with the same surface, tag and lemma is protected.
 
-NEologd は曲名・作品名・キャッチフレーズとして、文や句そのもの（「どうでしょう」「作りました」「辻褄を合わせる」
-「一緒に」）や句点付きの語（「好きだ。」「こんにちは。」、読みがサイレンスの人名「…。」）を固有名詞 1 語で登録している。
-表記ゆれの seed は漢字語をかなで書いた語を機械的に作るので、機能語・活用形と同じ形の名詞ができる（「ありません」=
-有馬線、「しません」= 志摩線、「回ろう」= 回廊、「および」= お呼び、「では」= 出端、「きっと」= キット）。これらが
-文中の動詞・助動詞・助詞の並びに勝つと、文末が固有名詞になり、文末の「。」を語に取り込み、否定・意志の助動詞や
-終助詞が消える（文末の型・体言止め・否定を形態素で判定する処理が誤る）。
-
-`--drop-sentence-like-nouns` は、表層形にひらがなか文末記号を含む名詞を IPAdic 単体の辞書で解析し、語の列が
-次のどれかになるエントリを削除する。参照辞書自身の語（同じ表層形・品詞・原形）は削除しない。
-
-| 理由 | 語の列 | 例 |
+| Reason | Qualifying sequence | Examples |
 | --- | --- | --- |
-| predicate | 述語（終止形・命令形の用言、た・だ・です・ます・ない・ん・う・たい・らしい、終助詞）で終わる文 | どうでしょう、作りました、辻褄を合わせる、好きだ。 |
-| conjugated-particle | 活用語 + 助詞で終わる句 | じゃなくて、世界を敵に回しても、しながら（表記ゆれ = 品柄） |
-| noun-particle | 内容語が 1 つだけの、助詞で終わる句 | 一緒に、あなたに、人として |
-| function-words | 助詞・助動詞・非自立名詞だけが文法どおりに並ぶ語 | なのか、にも、ことも、ですか |
-| interjection | 感動詞 1 語 | こんにちは。、おはよう。 |
-| variant-word | 表記ゆれ（原形が表層形と違う語）で、副詞・接続詞・連体詞か終止形・命令形の用言 1 語 | および、では、きっと、うまい |
-| symbols-with-ender | 文末記号で終わり、ほかに文字が無い | …。、？？？ |
+| predicate | Ends in a predicate, auxiliary or sentence-final particle | どうでしょう, 作りました, 辻褄を合わせる, 好きだ。 |
+| conjugated-particle | Inflected word followed by a particle | じゃなくて, しながら |
+| noun-particle | One content word and a final particle | 一緒に, あなたに, 人として |
+| function-words | Grammatical sequence of particles, auxiliaries or dependent nouns | なのか, にも, ことも, ですか |
+| interjection | One interjection | こんにちは。, おはよう。 |
+| variant-word | Variant of an adverb, conjunction, adnominal or finite or imperative predicate | および, では, きっと, うまい |
+| symbols-with-ender | Only symbols, ending in sentence punctuation | …。, ？？？ |
 
-IPAdic はひらがなの名前やかな書きの漢語を、機能語のでたらめな並びに分ける（「ひなた」→ ひな/た、「けんしょう」→
-けんしょ/う、「こめんと」→ こめ/ん/と、「東かがわ」→ 東/か/が/わ）。これを文とみなして落とすと、文中のその語が
-でたらめに分かれる。そこで語の列が文法に合うときだけ文や句とみなし、名前と取り違えやすい形は残す。
+IPAdic can split names into implausible grammatical sequences. The filter checks conjugation, particle order and attachment. For example, ない normally follows an irrealis form and た follows a continuative form with the appropriate sound change. The filter restricts personal and place names to function-word sequences or endings with punctuation. For other non-proper nouns it considers only function words and interjections.
 
-- 付属語は前の語に付く形を確かめる。た・ます・たい は連用形に付く（音便のある五段動詞は連用タ接続。だ は撥音便・
-  イ音便の後ろだけ）。ない・ぬ・ん は未然形、う は未然ウ接続か でしょ・だろ・ましょ、終助詞は終止形か決まった組
-  （かな、よね）、て・で は連用形（撥音便の後ろは で、促音便の後ろは て）、いる は て の後ろに付く
-- 助詞の並びも確かめる。係助詞の後ろは「誰もが」「今こそは」「さえも」だけ、格助詞の後ろは係助詞・副助詞と「へと」
-  「AとBとで」「これからが」だけ（が・の の後ろには続かない）、終助詞の後ろは引用の と・って だけ。だ・です の後ろの
-  助詞は引用の と と並立助詞・副助詞、連用形 で の後ろは係助詞・副助詞だけ（「鶏もも」→ 鶏/も/も、「雪だより」→
-  雪/だ/より、SudachiDict の「はは」= 母 は残す）
-- 述語の頭（付属語の前の用言）は、句の頭か、付き先のある助詞・副詞・接続詞の後ろに来る。名詞 + する はサ変接続の
-  名詞と片仮名の語に限る（「柊あおい」→ 柊/あおい、「平成ばしる」→ 平成/ば/しる、「やつしろ」→ やつ/しろ は残す）。
-  付属語で始まる並び、文語の活用、ひらがな 2 字以下の命令形（いろ、ひろ）も名前の断片とみなす
-- ひらがなだけの表層形は、名前・かな書きの漢語と取り違えにくい文末に限る: ます・です・ない・たい、ません、音便の
-  後ろの た、の・ん の後ろの だ、でしょう・だろう・ましょう、終止形の後ろの か・かしら・な・ね・よ・の、動詞の後ろの
-  て・で・ながら。裸の用言（「あまがえる」）、未然ウ接続 + う（「けんしょう」「むこう」= 無効）、ん（「はこん」）で終わる
-  語は残す。ひらがなだけの普通名詞は だ・です・格助詞の付き先とみなさない（「オバケのなみだ」→ なみ/だ）
-- 人名・地名（名詞,固有名詞,人名 / 地域）は、機能語だけの並び（人名の「なのか」「にも」）と文末記号で終わる語だけを
-  判定する（「ゆうか」→ ゆう/か、「やよい」→ や/よい を残す）。固有名詞でない名詞は、機能語だけの並びと感動詞
-  だけを判定する（SudachiDict の「早死に」「本だな」「雨がえる」は助詞・活用形に分かれるが普通名詞として残す）
-- 表記ゆれは、名詞を含まない並び（「ありません」「回ろう」「しながら」）と 1 語の副詞・接続詞・連体詞・用言に限る
-  （「ごみだし」= ごみ出し → ごみ/だ/し、「供えもの」は残す）
-- 文末記号で終わる語は、記号だけの語と、文末記号の前が文（述語で終わる並びか感動詞）で内容語（名詞 + する の する を
-  除く）が 1 つ以下の語を削除する（「好きだ。」「いいね！」「こんにちは。」）。内容語が 2 つ以上の文（「やはり俺の青春
-  ラブコメはまちがっている。」「エースをねらえ！」）は、文末記号まで名前に含む作品名として残す（文分割の例外表にも入る）。
-  「モーニング娘。」「君の名は。」「けいおん！」「Yahoo!」も残す
-- 助詞で終わる句でも、内容語が 2 つ以上あるもの（「ティファニーで朝食を」「渡る世間は鬼ばかり」「身も心も」）は
-  作品名として残す。名詞で終わる句（「千と千尋の神隠し」「個人の感想」）は判定しない
+With terminal punctuation, sentences containing more than one content word are retained as possible titles, along with forms like モーニング娘。 and Yahoo!. Noun-final phrases and multi-content-word titles ending in particles are protected. See the [Japanese rule notes](dictionary-repair.ja.md#文や句の名詞の削除) for the full set of grammatical exceptions and examples.
 
-配布辞書では、判定する名詞（表層形にひらがなか文末記号を含むもの）が `ipadic-neologd.hsd` に 41.4 万件、
-`ipadic-neologd-sudachi.hsd` に 44.2 万件あり、それぞれ 5,739 件・5,745 件を削除する。理由ごとの件数は次のとおり
-（`ipadic-neologd-sudachi.hsd` で増えるのは SudachiDict の「だな」「だね」「のと」など）。
+The two release builds examined about 414,000 and 442,000 candidate nouns and removed 5,739 and 5,745 respectively.
 
-| 理由 | `ipadic-neologd.hsd` | `ipadic-neologd-sudachi.hsd` |
+| Reason | `ipadic-neologd.hsd` | `ipadic-neologd-sudachi.hsd` |
 | --- | ---: | ---: |
 | predicate | 4,495 | 4,496 |
 | conjugated-particle | 859 | 859 |
@@ -140,118 +79,32 @@ IPAdic はひらがなの名前やかな書きの漢語を、機能語のでた�
 | variant-word | 170 | 170 |
 | symbols-with-ender | 4 | 4 |
 
-ニュース 13 万行を `ipadic-neologd.hsd` で解析すると、削除で約 6,300 行の解析が変わる。多いのは文末の「…。」
-（810 行）、「および」（510 行、名詞の お呼び → 接続詞・接続助詞）、「一緒に」（240 行）、「なのか」（172 行）、
-「じゃなくて」「しながら」「いない」「ありません」。
+## Numbers with units
 
-文として普通に使われる曲名・作品名（文末記号の無い「僕等がいた」「踊ってみた」「笑っていいとも」）は文中の語と区別
-できないので落ちる。
-名詞で終わる決まり文句の句「個人の感想」（「個人の感想です」の「です」の前）は `dict/user-remove/common-words-as-proper-nouns.csv`
-で落としている。残る誤りは次のとおり。
+For a generic proper noun such as 50%, 0.1℃ or 30℃, require a number (including decimal points and grouping separators) followed by an accepted unit symbol, and an IPAdic analysis consisting only of numeric and suffix nouns. Both dictionaries dropped 2,549 entries (1,545 ℃, 1,002 % and two ％). Personal and organization names such as 100%ORANGE and 4℃ remain. Latin units such as kg in 4kg are outside this rule.
 
-- 名詞 + 文末記号の語で、名詞が一般語のもの（「看板娘。」が「店の看板娘。」の「。」を取り込む）
-- ひらがなだけで、上の文末に当たらない文や句（「とはいえ」「やろう」= 野郎、「いくつになっても」）
-- 名詞で終わる句（「好きな人」「新しいiPad」）。IPAdic で 1 語の副詞・用言になる固有名詞（表記ゆれでないもの）
-- 文末記号まで含む作品名が、文中の同じ文に勝つもの（「幸せになりたい！」「マンガを読む。」）。ニュース 13 万行で 3 行
-  （作品名を指す 20 行（『エースをねらえ！』『僕たちは世界を変えることができない。』など）は 1 語のまま）
-- 削除した語の位置で、残った別の表記ゆれの名詞が勝つもの（「家族におはようと」→ おは(尾羽)/よう/と、「性的ないし」→
-  な/いし）。ニュース 13 万行で 20 行ほど。目立った「とはい」(徒輩)・「かじゃ」(冠者)・「にそう」(尼僧) は
-  `dict/user-remove/misreading-entries.csv` で落としている（「とはいっても」→ と/は/いっ/て/も）
+## Reclassifying common nouns
 
-「やってきた」「どうかしら」が やって/きた・どうか/しら（名詞）になっていたのは、`dict/user/vocab-from-training.csv` の
-「やって」「どうか」（コスト -5000）が IPAdic の名詞「きた」「しら」と組んでいたため。活用の途中で切れた動詞（「やって」
-「出さ」「合わ」「頑張ろう」「守れない」など 29 語。文脈 ID が一段動詞の基本形なので、後ろの「ない」が形容詞になり、
-意志の「う」・否定の「ない」が 1 語に埋もれる）を除き、「どうか」のコストを 4500 にした（「どうかお願いします」は
-どうか のまま、「それはどうかと思う」は どう/か/と）。同じファイルの接続詞の「という」（原形「というより」）も、
-IPAdic の 助詞,格助詞,連語 の「という」（「山田という人」）より先に選ばれていたので除いた。
+Entries such as 成果物, 多角的, 可視化, 安全性 and 担当者 can distort segmentation and downstream tools such as [noslop](https://github.com/owayo/noslop) when treated as proper nouns. Reclassification requires all three conditions.
 
-## 数と単位の組の削除
+1. IPAdic splits the form into known common nouns, verbal nouns or adjectival noun stems followed by a suffix. Only 的 may intervene between nouns, as in 心理 / 的 / 安全 / 性.
+2. The final suffix is one of 的, 化, 性, 者, 物, 学, 力, 率, 感, 度, 費, 料, 権, 症, 制, 体, 器, 業, 剤, 員, 官, 数, 罪, 病 or 術.
+3. The reading ends with a matching non-proper reading of that suffix in IPAdic.
 
-NEologd は「50%」「0.1℃」「30℃」（原形「30度」、読み「サンジュウドシー」）のような数と単位の記号だけの語を
-「名詞,固有名詞,一般」で登録している。これが勝つと単位が数から分かれず、単位の記号を 名詞,接尾,助数詞 にした効果
-（[dictionaries.md](dictionaries.md) の「辞書のローカルビルド」にある「単位の記号」）が NEologd を含む辞書で出ない。
+The result is `名詞,一般`, `名詞,サ変接続` for 化, or `名詞,形容動詞語幹` for 的. The common context IDs are 1285, 1283 and 1287 respectively. Cost, lemma, reading and pronunciation stay unchanged. The builds reclassified 5,830 entries out of about 1,459,000 and 5,842 out of 1,474,000. A separate removal list handles 21 confirmed misreadings. Restricting suffixes protects route names and organizations. Checking readings protects titles such as 鉄道員 (ポッポヤ) but can miss voiced compounds such as 目力. Individual exceptions use `common-words-as-proper-nouns.csv` and `common-word-fixes.csv`.
 
-`--drop-quantity-nouns` は、表層形が数（小数点・桁区切りを含む）と単位の記号（`scripts/prepare_ipadic.py` が足す字と
-`°C` `°F`）だけの「名詞,固有名詞,一般」を IPAdic 単体の辞書で解析し、数（名詞,数）と単位（名詞,接尾）だけに分かれる
-ものを削除する。人名・組織として登録された語（「100%ORANGE」「4℃」、人名の「100%」）は残す。
+## Foreign name entries
 
-配布辞書では `ipadic-neologd.hsd`・`ipadic-neologd-sudachi.hsd` とも 2,549 語（℃ 1,545 語、% 1,002 語、％ 2 語）を
-削除する。人名の「100%」「200%」「400%」「400％」「43°」「540°」と組織の「4℃」は残る。「4kg」のようにラテン文字で
-書く単位は対象外（IPAdic でも「kg」は 名詞,一般 で、接尾辞にならない）。
+Single-character family names can change 金がない to キムガナイ or 何なのか to ガナノカ. `dict/user-remove/foreign-names.csv` removes conflicting name parts during `make dict-repair`. The optional `dict/foreign-names/full-names.csv` can be passed to `--remove`. Retaining full names by default preserves readings such as 李白 and 諸葛亮.
 
-## 一般語の固有名詞の降格
-
-NEologd は Web 上の見出し語を取り込んでいるので、「成果物」「多角的」「可視化」「安全性」「担当者」のような
-一般語が「名詞,固有名詞,一般」になっている。固有名詞を具体性の手掛かりに数える処理（文章の Linter の
-[noslop](https://github.com/owayo/noslop) など）では、抽象的な文が具体的に見えてしまう。品詞に合わせて
-接続コストも固有名詞のものになるので、「言語化と可視化」の「言語化」が「言語 / 化」に割れたりもする。
-
-`--demote-common-proper-nouns` は「名詞,固有名詞,一般」のエントリの表層形を IPAdic 単体の辞書で解析し、
-次をすべて満たすものを降格する。
-
-1. すべて既知語で、一般名詞・サ変接続・形容動詞語幹の連続 + 接尾辞に分かれる。途中の接尾辞は「的」だけを
-   認め、前後に名詞を置く（「心理 / 的 / 安全 / 性」）。英字などの未知語を含む語（「AACTA賞」）は対象外
-2. 語末の接尾辞が一般名詞を作るもの: 的・化・性・者・物・学・力・率・感・度・費・料・権・症・制・体・器・業・
-   剤・員・官・数・罪・病・術
-3. エントリの読みが、IPAdic にあるその接尾辞の読み（固有名詞の読みを除く。「力」ならリョク・リキ・チカラ）で終わる
-
-降格先は `名詞,一般`（「〜化」は `名詞,サ変接続`、「〜的」は `名詞,形容動詞語幹`）で、文脈 ID は IPAdic が
-その品詞に最も多く使う組（1285 / 1283 / 1287）に付け替える。コスト・原形・読み・発音は変えない。
-配布辞書では `ipadic-neologd.hsd` で 145.9 万件中 5,830 件、`ipadic-neologd-sudachi.hsd` で 147.4 万件中
-5,842 件を降格する（`scripts/build-dict.sh` は同じ実行で作る IPAdic の中間辞書（repair 前）を参照に使う）。
-降格した語のうち NEologd の読みが誤っているもの（「必然的(ヒツザンテキ)」「君主制(キョウワセイ)」など 21 語）は、
-降格で文中に出やすくなるので `dict/user-remove/misreading-entries.csv` で落としている。
-
-接尾辞を表層形で限るのは、IPAdic の「名詞,接尾,一般」に固有名詞を作る語も多いため（「〜線」路線名、
-「〜法」法律名、「〜院」寺院名、「〜会」団体名、「〜社」「〜賞」「〜峠」「〜岳」）。許可する接尾辞は、
-SudachiDict の普通名詞・固有名詞の分類を参照して絞り、降格される語を接尾辞ごとに目で見て決めた。
-「〜論」（「国富論」「資本論」など著作名が 1 割近い）、「〜型」（「吹雪型」「秋月型」など艦級名）、
-「〜系」（「ナスルーラ系」など競走馬の父系名）、「〜書」「〜式」は外した。「〜力」「〜度」には人名・社名が
-数 % 混ざる（「北勝力」「格力」「公孫度」）が、読みは変わらないので、「説得力」「満足度」のような抽象語を
-拾える方を採った。読みの条件は、接尾辞を字どおりに読まない人名・作品名（「こだま学(コダママナブ)」
-「かわら力(カワラツトム)」「鉄道員(ポッポヤ)」）を除くためのもので、「目力(メヂカラ)」のように連濁する
-一般語も固有名詞のまま残る。
-
-規則に当たらない語は個別に直す。`dict/user-remove/common-words-as-proper-nouns.csv` で固有名詞のエントリを
-落とし（ステークホルダー、エンゲージメント・ユースケース（原形が「ANGAGEMENT」「Youth case」の人名もある）、
-爆速）、`dict/user/common-word-fixes.csv` で一般名詞として足す。同じファイルで、割れてしまう「深掘り」
-「深堀り」（原形は「深掘り」）「腹落ち」を名詞,サ変接続で足している。
-
-## 外国人名の除去
-
-中国・朝鮮系の 1 文字姓は日常語と衝突して誤読を招く（「金がない」→ 朝鮮の姓の「金(キム)」で「キムガナイ」、
-「何なのか」→ 中国の姓の「何(ガ)」で「ガナノカ」）。日本語の読み上げに特化するため、日本の姓名でない
-人名エントリを削除リストで落とす。
-
-| ファイル | 中身 | 適用 |
-| --- | --- | --- |
-| `dict/user-remove/foreign-names.csv` | 外国人の姓・名のエントリ（林=リン、金=キム、王=ワン、在訓=ジェフン、カタカナの ジョンソン・ブライアン 等）と、1 文字の外国人名 | `make dict-repair` で常に適用 |
-| `dict/foreign-names/full-names.csv` | 外国人のフルネーム（毛沢東=モウタクトウ、金正日=キムジョンイル、劉備=リュウビ 等） | 任意（`--remove` に足す） |
-
-フルネームを既定で消さないのは、文中の外国人名の読みが崩れるため。推奨辞書で試すと、「李白」が「スモモシロ」、
-「諸葛亮」が「モロクズアキラ」、「金正日」が「カネマサビ」、「毛沢東」が「ケタクトウ」になる。
-フルネームは日常語とほとんど衝突しないので、残しても誤読の原因になりにくい。
-
-削除リストは `scripts/find_foreign_names.py` が生成する。人名エントリの読みを Unicode Unihan の字音と照合し、
-次の候補を挙げる。
-
-- 全漢字が朝鮮語の字音か普通話で読まれ、日本語の字音では説明できない名前（由美=ユミ のように日本語でも読めるものは挙げない）
-- 1 文字姓の音読み（日本の姓として使われる 伴=バン・菅=カン などは許可リストで残す）
-- 中国の複姓（司馬、諸葛）
-- 日本人名の読みに無いカタカナの姓・名
-
-判定の誤りは `dict/foreign-names/allow.csv`（日本人名として残す）と `deny.csv`（規則で拾えない外国人名）に書いて再生成する。
+`scripts/find_foreign_names.py` checks readings against Unihan. It looks for Korean or Mandarin readings unexplained by Japanese readings, single-character surnames with on-readings, compound surnames such as 司馬, and katakana names outside the Japanese name readings. Adjust `dict/foreign-names/allow.csv` or `deny.csv` and regenerate to correct classifications.
 
 ```bash
 hasami export --dict dict/ipadic-neologd-sudachi.hsd --output /tmp/lex.csv
 python3 scripts/find_foreign_names.py /tmp/lex.csv \
     --parts dict/user-remove/foreign-names.csv \
     --full dict/foreign-names/full-names.csv \
-    --audit /tmp/foreign-names-audit.tsv   # 全候補と判定理由（レビュー用）
+    --audit /tmp/foreign-names-audit.tsv   # List candidates and reasons for review
 ```
 
-削除リストは 3 列目で品詞を人名に限っている。品詞を限らずに消すと、同じ表層形・読みの人名以外の語
-（接頭辞「高(コウ)」、助数詞「金(キン)」、国名「周(シュウ)」、名詞「パン」など、推奨辞書で 978 件）まで消える。
-
-Unihan は初回に `.dict-src/unihan/` へダウンロードし、SHA-256 を検証する（Unicode 18.0.0、
-[Unicode License v3](https://www.unicode.org/license.txt)）。Unihan のデータ自体はリポジトリに含めない。
+The third column restricts removals to personal names. Without the restriction, 978 unrelated entries in the recommended dictionary would also disappear. Unihan downloads on first use to `.dict-src/unihan/` with a SHA-256 check (Unicode 18.0.0, [Unicode License v3](https://www.unicode.org/license.txt)). The repository does not include that data.

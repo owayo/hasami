@@ -36,5 +36,5 @@ for token in analyzer.tokenize("東京都に住んでいる"):
 軽量な辞書だけを取得する場合は `python -m hasami dict download ipadic` を実行してください。
 辞書の一覧と配置状況は `python -m hasami dict list` で確認できます。
 
-[Python API](https://github.com/owayo/hasami/blob/main/docs/python-api.md) ·
-[配布辞書と保存先](https://github.com/owayo/hasami/blob/main/docs/dictionaries.md)
+[Python API](https://github.com/owayo/hasami/blob/main/docs/python-api.ja.md) ·
+[配布辞書と保存先](https://github.com/owayo/hasami/blob/main/docs/dictionaries.ja.md)

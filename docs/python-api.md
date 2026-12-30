@@ -1,26 +1,26 @@
-# Python から使う
+# Using hasami from Python
 
-`hasami-python/` は PyO3 で書いた Python バインディング。PyPI の配布名は `hasami-nlp`、モジュール名は `hasami`。
+[日本語](python-api.ja.md) | English
 
-## インストール
+The PyO3 bindings live in `hasami-python/`. Install the `hasami-nlp` distribution and import `hasami`.
 
-CPython 3.9 以上に対応する。wheel の配布対象は Linux（glibc）の x86_64 と ARM64、macOS の Apple Silicon（ARM64）、Windows の x64。
+## Installation
 
-形態素解析に必要な [配布辞書](dictionaries.md)（`.hsd`）は wheel に含まれない。初回の解析前に、同じ Python 環境で辞書をダウンロードする。
+Use CPython 3.9 or newer. Wheels are available for Linux with glibc on x86_64 and ARM64, macOS on Apple Silicon, and Windows x64.
+
+Before the first analysis, download a [dictionary](dictionaries.md) with the same interpreter. The wheel ships without the `.hsd` file.
 
 ```bash
 python -m pip install hasami-nlp
-python -m hasami dict download  # 推奨辞書を検証して配置する
-python -m hasami dict path      # 既定の辞書のパスを表示する
+python -m hasami dict download
+python -m hasami dict path
 ```
 
-`python -m hasami dict` は CLI の `hasami dict` と同じ引数で使える。Rust や CLI を別に入れる必要はない。
-`python -m hasami dict list` で配置状況を確認できる。通信できない環境では、別途用意したファイルを
-`python -m hasami dict install ipadic.hsd.zst` で検証・配置できる。
+`python -m hasami dict` accepts the same arguments as `hasami dict`. The wheel provides all you need to run it. Use `python -m hasami dict list` to check installed dictionaries. Offline, use `python -m hasami dict install ipadic.hsd.zst` to check and install a local copy.
 
-### ソースからビルドする
+### Building from source
 
-maturin と開発用の Python は `mise.toml` で固定している（`mise install` で入る）。`maturin develop` は有効にした仮想環境に入れる。
+`mise.toml` pins maturin and Python. Activate a virtual environment before running `maturin develop`.
 
 ```bash
 cd hasami-python
@@ -30,57 +30,51 @@ source .venv/bin/activate
 mise exec -- maturin develop --release
 ```
 
-## 基本的な使い方
+## First analysis
 
 ```python
 import hasami
 
-# ダウンロードした辞書を開く
 analyzer = hasami.Analyzer()
 
-# 形態素解析
 tokens = analyzer.tokenize("東京都に住んでいる")
 for token in tokens:
     print(f"{token.surface}\t{token.pos}")
 ```
 
-`hasami.Analyzer()` は `HASAMI_DICT` が指定するファイルを優先し、未設定なら [辞書の保存先](dictionaries.md#配布辞書) を探す。
-`HASAMI_DATA_DIR` でダウンロード先と検索先をまとめて変えられる。
-手元のファイルを直接使う場合は `hasami.Analyzer("dict/ipadic.hsd")` のようにパスを渡す。
-パスを省略して辞書が見つからない場合は `FileNotFoundError` になる。解析時に自動でダウンロードはしない。
+`hasami.Analyzer()` first checks `HASAMI_DICT`, then the [dictionary directory](dictionaries.md#distributed-dictionaries). Set `HASAMI_DATA_DIR` to change both the download and search locations. To open a particular file, pass a path such as `hasami.Analyzer("dict/ipadic.hsd")`. When no default dictionary is available, the constructor raises `FileNotFoundError`. Analysis never initiates a download.
 
-## 辞書マージ (Python)
+## Merge CSV entries into a dictionary
 
 ```python
 builder = hasami.DictBuilder()
-builder.load_hsd("dict/ipadic.hsd")    # 既存辞書をロード
-builder.add_csv_dir("./extra/")        # CSVを追加
-builder.build("merged.hsd")           # 新しい辞書を保存
+builder.load_hsd("dict/ipadic.hsd")
+builder.add_csv_dir("./extra/")
+builder.build("merged.hsd")
 ```
 
-## 分かち書き
+## Space-separated tokens
 
 ```python
 print(analyzer.wakachi("東京都に住んでいる"))
 # => 東京都 に 住ん で いる
 ```
 
-## 並行解析（Python マルチスレッド）
+## Analyze text concurrently
 
-`tokenize` 系メソッドは内部で GIL を解放するため、複数スレッドで真の並列処理が可能です。`clone_for_worker()` で辞書を共有しつつ、スレッドごとにワークスペースを独立化します。
+Tokenization releases the GIL. Use `clone_for_worker()` to share the dictionary without copying it while giving each worker its own workspace. Call `prewarm()` before dispatching work to read the dictionary pages used by the analyzer.
 
 ```python
 import hasami
 from concurrent.futures import ThreadPoolExecutor
 
 analyzer = hasami.Analyzer()
-analyzer.prewarm()  # 解析で触れる辞書のページを先に読み込む（初回の待ちを避ける）
+analyzer.prewarm()
 
 def tokenize_one(args):
     worker, text = args
     return [t.surface for t in worker.tokenize(text)]
 
-# ワーカーごとにクローン（辞書はゼロコピー共有）
 texts = ["文1", "文2", "文3", "文4"]
 workers = [analyzer.clone_for_worker() for _ in texts]
 
@@ -88,24 +82,24 @@ with ThreadPoolExecutor(max_workers=4) as ex:
     results = list(ex.map(tokenize_one, zip(workers, texts)))
 ```
 
-## Token オブジェクトの属性
+## Token attributes
 
 ```python
 token = analyzer.tokenize("猫")[0]
-token.surface        # 表層形: "猫"
-token.pos            # 品詞: "名詞,一般,*,*"
-token.conj_type      # 活用型: ""（活用しない語・未知語は空文字列。動詞なら "五段・カ行イ音便" など）
-token.conj_form      # 活用形: ""（動詞なら "連用形" など）
-token.base_form      # 原形: "猫"
-token.reading        # 読み: "ネコ"
-token.pronunciation  # 発音: "ネコ"
-token.start          # 開始バイト位置: 0
-token.end            # 終了バイト位置: 3
-token.word_cost      # 単語コスト: 3987
-token.is_known       # 辞書語かどうか: True
-token.coarse_pos     # 辞書の品詞体系をそろえた粗い品詞: "Noun"（Rust の CoarsePos の名前）
-token.is_negation    # 否定の形態素か: False
-token.mora_count     # モーラ数: 2
+token.surface        # Original text, "猫"
+token.pos            # Part of speech, "名詞,一般,*,*"
+token.conj_type      # Conjugation type, "" for unknown or uninflected words
+token.conj_form      # Conjugation form, e.g. "連用形" for a verb
+token.base_form      # Lemma, "猫"
+token.reading        # "ネコ"
+token.pronunciation  # "ネコ"
+token.start          # First UTF-8 byte, 0
+token.end            # Exclusive end, 3
+token.word_cost      # Dictionary cost, e.g. 3987
+token.is_known       # True for a dictionary entry
+token.coarse_pos     # Normalized Rust CoarsePos name, "Noun"
+token.is_negation    # False
+token.mora_count     # 2
 ```
 
-辞書が壊れていて解析中に不正な参照を見つけたときは `ValueError`、辞書ファイルを開けないときは `IOError` を送出する。
+Invalid dictionary references during analysis raise `ValueError`. Opening a dictionary that cannot be read raises `IOError`.

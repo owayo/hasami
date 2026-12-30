@@ -1,40 +1,79 @@
-# ベンチマーク
+# Benchmarks
 
-## 2026-12-26 の API と起動時間の比較
+[日本語](benchmark.ja.md) | English
 
-Apple M2 で『坊っちゃん』482 行を使い、hasami（計測時の main `975bbe2`、配布辞書 v26.12.104）、MeCab、Sudachi の計 11 構成を測定しました。
-[主要な結果](../README.md#ベンチマーク)と[測定条件・全標本・再集計手順](measurements/analyzer-comparison-20261226/README.md)を公開しています。
-以下の Windows での測定は機種や辞書の版が異なるため、版ごとの速度差を求める用途には使えません。
+## API and startup costs on 2026-12-26
 
-## 2026-10-27 の API 比較
+On an Apple M2 with 24 GiB running macOS 27.3.1, one thread analyzed the 482 lines (265,281 bytes) of Natsume Sōseki’s *Botchan*. With the recommended dictionary the median full pass took **26.131 ms** in Rust and **246.944 ms** in Python.
 
-2026-10-27、正式版 **26.10.107** を測定しました。AMD Ryzen 7 5700X（8 コア・16 論理 CPU）・RAM 32 GiB、Windows 11 10.0.26300 x64。
-入力は青空文庫の夏目漱石『坊っちゃん』482 行・265,281 B。Rust 1.99.1、Python 3.14.10、Temurin Java 27+35、uv 0.13.5、Gradle 9.8.2、hyperfine 2.0.0 を使いました。
-Python 3.15 では mecab-python3 1.0.12 をビルドできなかったため、全 Python 構成を 3.14 系の最新版 3.14.10 にそろえています。
+The test compared [hasami at 975bbe2](https://github.com/owayo/hasami/commit/975bbe208a14fd76ff1ec1ae0ed4e7ea97d11647) with the v26.12.104 dictionaries, MeCab 0.996 with IPAdic 2.7.0, and Sudachi Java 0.8.2 and Rust 0.7.0 with SudachiDict core 20261015 in mode A. Vocabulary and segmentation differ.
 
-| 実装 | 版 | 辞書 |
+All times and peak RSS are medians. Verification warmed the OS cache. First result includes loading and the first line. Full pass covers one traversal after warm-up. RSS covers the entire process. The last column includes startup, the initial analysis, one full pass and process exit. **System load varied.** IQR measures the spread of the middle half of the 60 pass times. Startup tests ran separately, so their medians can be lower than those for the traversal alone.
+
+### Native APIs
+
+| Engine / dictionary | Load ms | First result ms | Full pass ms | IQR ms | Peak RSS MiB | With startup ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| hasami / ipadic | 0.259 | 0.306 | 20.866 | 8.427 | 19.1 | 28.920 |
+| hasami / ipadic-neologd | 0.248 | 0.302 | 24.383 | 14.477 | 81.0 | 33.452 |
+| hasami / recommended dictionary | 0.276 | 0.331 | 26.131 | 10.012 | 89.5 | 38.577 |
+| MeCab / IPAdic | 0.953 | 0.967 | 14.806 | 23.448 | 24.4 | 38.651 |
+| Sudachi Java / core A | 162.339 | 178.259 | 256.837 | 213.694 | 336.5 | 832.383 |
+| sudachi.rs / core A | 35.850 | 35.903 | 64.874 | 19.251 | 146.4 | 97.982 |
+
+### Python APIs
+
+Python 3.14.8 ran the official PyO3 bindings, mecab-python3 1.0.12 and SudachiPy 0.7.0. Full-pass timings include creating tokens, reading attributes and computing verification values in Python.
+
+| Engine / dictionary | Load ms | First result ms | Full pass ms | IQR ms | Peak RSS MiB | With startup ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| hasami / ipadic | 0.297 | 0.361 | 291.193 | 115.275 | 39.9 | 259.616 |
+| hasami / ipadic-neologd | 0.302 | 0.385 | 273.559 | 140.664 | 101.8 | 264.685 |
+| hasami / recommended dictionary | 0.280 | 0.345 | 246.944 | 65.956 | 110.1 | 380.744 |
+| mecab-python3 / IPAdic | 1.705 | 1.764 | 292.796 | 326.834 | 45.9 | 357.814 |
+| SudachiPy / core A | 32.287 | 32.431 | 305.767 | 138.123 | 168.7 | 467.323 |
+
+### Segmentation and reading regression checks
+
+The six separate test sentences have no human annotation review. Results do not measure accuracy on general text.
+
+| Implementation | Span F1 | Part of speech | Reading | Lemma |
+| --- | ---: | ---: | ---: | ---: |
+| hasami (three dictionaries), MeCab and their Python bindings | 1.00 | 25/25 | 19/19 | 19/19 |
+| Sudachi Java, sudachi.rs and SudachiPy | 1.00 | 25/25 | 17/19 | 19/19 |
+
+Both differing readings are valid alternatives. The fixture expects ワタシ for 私 and アシタ for 明日. Sudachi returned ワタクシ and アス. See [test conditions, all samples and the recalculation script](measurements/analyzer-comparison-20261226/README.md).
+
+### Dictionaries used in the comparison
+
+Uncompressed sizes in [v26.12.104](https://github.com/owayo/hasami/releases/tag/v26.12.104) use decimal MB (1,000,000 bytes).
+
+| Dictionary | Contents | Size | Typical use |
+| --- | --- | ---: | --- |
+| `ipadic` | Corrected IPAdic | 15.7 MB | Small footprint |
+| `ipadic-neologd` | Corrected IPAdic + NEologd | 196.6 MB | New words and names |
+| `ipadic-neologd-sudachi` | Corrected IPAdic + NEologd + SudachiDict | 210.8 MB | Recommended, largest vocabulary |
+
+## API comparison on 2026-10-27
+
+This Windows run used different hardware and dictionaries. It cannot isolate the effect of the version change. The same 482 lines ran on a Ryzen 7 5700X (8 cores, 16 threads), 32 GiB RAM and Windows 11 10.0.26300 x64. Tools were Rust 1.99.1, Python 3.14.10, Temurin Java 27+35, uv 0.13.5, Gradle 9.8.2 and hyperfine 2.0.0. All Python runs used 3.14 because mecab-python3 1.0.12 failed to build with 3.15.
+
+| Implementation | Version | Dictionary |
 | --- | --- | --- |
-| hasami Rust / 公式 PyO3 | 26.10.107、同じ [commit 2ef769e](https://github.com/owayo/hasami/commit/2ef769ea807669652e2b36fc7189bc104f74789a) | [v26.10.107 の配布辞書](https://github.com/owayo/hasami/releases/tag/v26.10.107) 3 種、形式 v5、公開サイズ・SHA-256 と全件検証を確認 |
-| MeCab C / mecab-python3 | 0.996 / 1.0.12、同じ同梱 DLL | IPAdic 2.7.0-20070801（ipadic 1.0.0 のコンパイル済み UTF-8 辞書） |
-| Sudachi Java | 0.8.2 | SudachiDict 20260723.1 core / V1、A モード |
-| sudachi.rs / SudachiPy | 0.7.0 | Java 版と同じ辞書・A モード |
+| hasami Rust and official PyO3 | 26.10.107, [2ef769e](https://github.com/owayo/hasami/commit/2ef769ea807669652e2b36fc7189bc104f74789a) | All three [v26.10.107 dictionaries](https://github.com/owayo/hasami/releases/tag/v26.10.107), HSD v5. Sizes, SHA-256 and full validation passed. |
+| MeCab C and mecab-python3 | 0.996 and 1.0.12 using the same bundled DLL | IPAdic 2.7.0-20070801, the precompiled UTF-8 dictionary from ipadic 1.0.0 |
+| Sudachi Java | 0.8.2 | SudachiDict 20260723.1 core V1, mode A |
+| sudachi.rs and SudachiPy | 0.7.0 | Same file and mode as Java |
 
-hasami の測定には、[独自改善](../README.md#辞書)を適用した辞書を使っています。`ipadic` にも記号・単位・半角数字などの補正・追加があり、NEologd を含む 2 辞書には hasami 独自の用語・略語・日常語の追加と、誤読・発音・品詞・分割の修復を適用しています。各表の辞書名は元にした上流の組み合わせを示し、MeCab・Sudachi とは収録語彙や修復内容が異なります。
+Dictionary labels identify the upstream sources. The [hasami dictionaries](../README.en.md#dictionaries) also include symbol, unit and half-width digit corrections. Both NEologd variants add vocabulary and repairs to readings, pronunciations, tags and segmentation.
 
-全行を 10 周ウォームアップし、10 周を計測する新しいプロセスを、順序を変えて 6 ラウンド実行しました。
-全行解析は 1 周の中央値（各 60 標本、計 660 標本）です。ロードとロード＋最初の 1 行は各 6 標本。
-API 区間は解析・表層・UTF-8 位置・checksum の消費を含み、入力読込と JSON 書式化は区間外です。
-解析を呼ぶスレッドは 1 本、affinity は全 16 論理 CPU、優先度は通常です。
-Java は `-Xms256m -Xmx1g`、GC/JIT の補助スレッドも通常動作のままです。
+Six rounds varied the order and used fresh processes with ten warm-up and ten measured passes each. Full-pass medians use 60 observations per configuration (660 total). Loading and first result each have six samples. The API interval covers analysis, surfaces, UTF-8 offsets and checksums. Input and JSON formatting are separate. One calling thread had normal priority and access to all 16 logical CPUs. Java used `-Xms256m -Xmx1g` with GC and JIT threads enabled.
 
-- **IQR ms（四分位範囲）**: 第3四分位数から第1四分位数を引いた値で、中央 50% の測定時間が収まる幅です。小さいほど、その範囲の測定時間のばらつきが小さくなります。
-- **CV（変動係数）**: 標準偏差を平均時間で割った、単位のない値です。小さいほど、平均時間に対するばらつきが小さく、安定しています。`0.03` は標準偏差が平均時間の約 3% という意味です。
+IQR spans the middle 50% of results. The coefficient of variation (CV) divides standard deviation by the mean and includes outliers. A CV of 0.03 means the standard deviation is about 3% of the mean.
 
-処理の速さは時間の中央値で判断します。IQR と CV は測定時間の安定性を示し、IQR は中央の測定値、CV は外れ値を含む全測定値のばらつきを反映します。
+### Native API results
 
-### ネイティブ API
-
-| 実装・辞書 | ロード ms | ロード＋初回 ms | 全行解析 ms | IQR ms | CV |
+| Engine / dictionary | Load ms | First result ms | Full pass ms | IQR ms | CV |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | hasami / IPAdic | 0.226 | 0.298 | 20.931 | 0.785 | 0.04 |
 | hasami / IPAdic + NEologd | 0.221 | 0.316 | 23.385 | 0.832 | 0.03 |
@@ -43,11 +82,11 @@ Java は `-Xms256m -Xmx1g`、GC/JIT の補助スレッドも通常動作のま�
 | Sudachi Java / core A | 97.438 | 105.151 | 93.515 | 4.202 | 0.15 |
 | sudachi.rs / core A | 35.069 | 35.137 | 68.236 | 2.119 | 0.04 |
 
-### Python API
+### Python API results
 
-呼出し・トークンオブジェクトの生成と処理・UTF-8 変換・checksum の Python ループを含みます。モジュール import はロード区間の外です。
+Python timing includes calls, token allocation and access, UTF-8 conversion and the checksum loop. Import time precedes loading.
 
-| 実装・辞書 | ロード ms | ロード＋初回 ms | 全行解析 ms | IQR ms | CV |
+| Engine / dictionary | Load ms | First result ms | Full pass ms | IQR ms | CV |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | hasami Python / IPAdic | 0.196 | 0.274 | 218.928 | 3.965 | 0.01 |
 | hasami Python / IPAdic + NEologd | 0.215 | 0.296 | 222.373 | 8.276 | 0.02 |
@@ -55,13 +94,11 @@ Java は `-Xms256m -Xmx1g`、GC/JIT の補助スレッドも通常動作のま�
 | mecab-python3 / IPAdic | 2.208 | 2.257 | 206.911 | 6.304 | 0.04 |
 | SudachiPy / core A | 48.456 | 48.593 | 266.036 | 5.384 | 0.01 |
 
-### プロセス全体の時間と最大メモリ
+### Process time and peak memory
 
-hyperfine は専用アダプタの起動・入力・ロード・全行解析・測定 JSON 出力までの中央値（warmup 2・10 回）です。
-最大 Working Set は入力・辞書・runtime・warmup・全反復を含むプロセス全体の中央値（6 プロセス）。
-初回だけの値ではなく、macOS/Linux の RSS と区別しています。
+The median from hyperfine covers startup through JSON output, with two warm-ups and ten measurements. The median peak working set covers six whole processes, including warm-up and all iterations. Windows working set and macOS or Linux RSS are different metrics.
 
-| 実装・辞書 | プロセス全体 ms | IQR ms | 最大 Working Set MiB |
+| Engine / dictionary | Process ms | IQR ms | Peak working set MiB |
 | --- | ---: | ---: | ---: |
 | hasami / IPAdic | 38.949 | 1.161 | 20.055 |
 | hasami / IPAdic + NEologd | 59.164 | 1.523 | 59.484 |
@@ -75,56 +112,44 @@ hyperfine は専用アダプタの起動・入力・ロード・全行解析・�
 | sudachi.rs / core A | 143.733 | 1.876 | 127.314 |
 | SudachiPy / core A | 574.811 | 6.710 | 143.215 |
 
-全 11 構成・5,302 行で、表層・UTF-8 位置・文字の欠落がないこと・件数・checksum の整合性を確認しました。ネイティブ/Python の 5 組では、表層・位置・品詞・読み・原形が全行一致しました。
-キャッシュは検証と warmup で温まった条件です。計測プロセスを含む期間平均の全体 CPU 使用率は、中央値 8.9%、範囲 6.7〜21.9% でした。
-外れ値は削除していません。Java の API の CV は 0.15 で変動が残っています。
-hasami 独自の語彙追加を含め、辞書の語彙・修復・分割単位が異なるため、数値を辞書から切り離したエンジン単独の優劣には換算しません。
-精度は自作の 6 文・25 トークンの fixture による回帰確認のみです。境界/span F1・品詞・原形は全構成で 100%、読みは hasami・MeCab で 100%、Sudachi で 89.5%（fixture で選んだ読みとの差）でした。品詞の分母は 25、読み・原形は句点を除く 19 トークンで、本文や一般文章の精度は未計測です。
+Checks covered all 5,302 lines across 11 configurations, including surfaces, UTF-8 positions, character coverage, counts and checksums. Five native and Python pairs also matched on every surface, position, tag, reading and lemma. Caches were warm. Median system-wide CPU utilization was 8.9% (range 6.7–21.9%). No outliers were removed. The Java API had a CV of 0.15. Vocabulary and segmentation differences prevent ranking the engines independently of their dictionaries.
 
-## 2026-10-04 の API 比較
+On the six-sentence, 25-token fixture, boundary and span F1, tags and lemmas reached 100% across configurations. Readings matched 100% for hasami and MeCab and 89.5% for Sudachi. Reading and lemma scores used 19 tokens excluding punctuation. The corpus had no accuracy evaluation.
 
-hasami v26.9.107、MeCab 0.996、mecab-python3 1.0.12、Sudachi Java 0.8.2、
-sudachi.rs / SudachiPy 0.7.0 を『坊っちゃん』で比較した。
-辞書・入力のハッシュ、全反復、hyperfine と RSS は [測定記録](measurements/analyzer-comparison-20261004/README.md)。
-ページキャッシュは温まった条件で、各ライブラリを呼ぶ専用の実行器を測った。
-上流 CLI の標準入力から通常のトークン出力までを測る下の過去値とは、区間が異なる。
+## API comparison on 2026-10-04
 
-同じ入力での [macOS 上の main ブランチの再測定](measurements/analyzer-comparison-20261004-main/README.md) と [Windows 上の正式版の比較](measurements/analyzer-comparison-20261005-windows/README.md) も参照してください。
+The warm-cache API harness compared hasami v26.9.107, MeCab 0.996, mecab-python3 1.0.12, Sudachi Java 0.8.2, sudachi.rs and SudachiPy 0.7.0 on *Botchan*. See the [hashes, samples, hyperfine and RSS](measurements/analyzer-comparison-20261004/README.md), [macOS rerun on main](measurements/analyzer-comparison-20261004-main/README.md), and [Windows release comparison](measurements/analyzer-comparison-20261005-windows/README.md). The CLI figures below cover a different interval.
 
-## hasami bench の使い方
+## Using hasami bench
 
 ```bash
-# 同じ文を繰り返す
+# Repeat one sentence
 hasami bench --dict dict/ipadic-neologd.hsd --text "東京都に住んでいる人々が増えている。" --iterations 100000
 
-# 1 行 1 文のファイルの全行を解析する時間（ファイル全体を 3 回解析して最速の回）
+# Take the fastest of three full passes over one sentence per line
 hasami bench --dict dict/ipadic-neologd.hsd --file corpus.txt
 ```
 
-以下は livedoor ニュースコーパスの本文 132,876 行（24.3MB）で測った過去値。
-Apple M2（P コア 4 + E コア 4）。hasami の版と測定日時は当時の表に記録されておらず、最新版の比較には使わない。
+The historical results below used 132,876 lines (24.3 MB) of the livedoor news corpus on an Apple M2 with four performance cores and four efficiency cores. The date and hasami version were not recorded.
 
-## 過去値：解析速度（ライブラリ、1 スレッド）
+## Historical single-threaded library results
 
-`Analyzer::try_tokenize` を行ごとに呼んで全行を解析する時間（`hasami bench --file` と同じ。出力の書式化なし）。
+`Analyzer::try_tokenize` ran once per line, like `hasami bench --file`, without output formatting.
 
-| 辞書 | 時間 | 速度 |
+| Dictionary | Time | Throughput |
 |------|-----:|-----:|
 | ipadic | 1.00s | 24 MB/s |
 | ipadic-neologd | 1.29s | 19 MB/s |
 | ipadic-neologd-sudachi | 1.34s | 18 MB/s |
 
-## 過去値：CLI（標準入力 → MeCab 形式）
+## Historical CLI results from standard input to MeCab format
 
-| | ipadic | ipadic-neologd-sudachi |
+| Command | ipadic | ipadic-neologd-sudachi |
 |---|---:|---:|
-| MeCab 0.996（`mecab -b 1000000`） | 3.09s | — |
-| hasami（`-j 1`） | 1.24s | 1.62s |
-| hasami（既定。CPU の数だけ並列） | 0.43s | 0.49s |
+| MeCab 0.996 (`mecab -b 1000000`) | 3.09s | — |
+| hasami (`-j 1`) | 1.24s | 1.62s |
+| hasami (default thread count) | 0.43s | 0.49s |
 
-表の値は、未知語の品詞を unk.def のテンプレートすべてから選ぶようにする（PR #14）前に測ったもの。テンプレートの数だけ
-未知語のノードを作るので、解析の時間は約 15% 増えた（変更の前後を交互に走らせた CPU 時間。ipadic・推奨辞書とも）。
-推奨辞書は、その前にカタカナの複合語の規則（PR #10）で未知語の候補が減って約 8% 速くなっている（ipadic は変わらない）。
+These measurements precede PR #14. Generating all `unk.def` templates increased CPU time by about 15% for IPAdic and the recommended dictionary in alternating runs. Earlier, the katakana compound rule in PR #10 reduced unknown candidates and sped up the recommended dictionary by about 8%, with no change for IPAdic.
 
-辞書のロードは 3 辞書とも 1ms 未満（mmap。ロード時はヘッダと小さな表だけを検査する）。
-計測の方法と、速くしたときに試したこと・見送ったことは [performance.md](performance.md)。
+All three memory-mapped dictionaries loaded in under 1 ms. Loading checks the header and small tables. See the [performance notes](performance.md) for methods, experiments and rejected alternatives.

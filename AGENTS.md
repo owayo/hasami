@@ -4,15 +4,15 @@
 Rust製の日本語形態素解析エンジン。外部エンジン（MeCab等）に一切依存せず、ゼロベースで構築。
 
 ## 技術スタック
-- **言語**: Rust (2024 edition, MSRV 1.98。let chains を使う)
+- **言語**: Rust (2024 edition, MSRV 1.100。let chains を使う)
 - **ツールの版**: `mise.toml` で固定（Rust 1.100.1（minimal + clippy・rustfmt・rust-src）・Python 3.13・Ruby 4.0.10・uv・maturin）。
-  開発用の Rust を更新しても、利用側の最低対応版は各クレートの `rust-version` で管理する。
+  Rust のメジャー版かマイナー版を更新したら、両クレートが継承する `[workspace.package]` の `rust-version` と日英の README の最低対応版もそろえる。
   `eval/` の uv も mise の Python を使う（`UV_PYTHON_PREFERENCE=only-system`）。
   版ファイル（.python-version など）や cargo install / pip install で入れない。CI は `.github/actions/setup-mise`
   （jdx/mise-action の v5 をコミット SHA で固定し、`minimum_release_age: 14d` と `cache: false` を渡す。mise 自身の版は書かず、
   公開から 14 日たった最新の版になる。GitHub のトークンはこのアクションの中でだけ使われるので、GitHub から取るツール
   （`aqua:`・`github:`）は `tools` に挙げてここで入れる）でジョブに要るツールだけを入れる。`make ci` を回す
-  Quality ジョブは、`mise exec` が mise.toml の全ツールを入れないよう `MISE_DISABLE_TOOLS` で Rust 以外を外す
+  CI の Quality と Build では、`mise exec` が mise.toml の全ツールを入れないよう `MISE_DISABLE_TOOLS` で Rust 以外を外す
   （名前は mise.toml の書き方のまま。`uv` のような短い名前は効かない）。workflow の env は `MISE_LOCKED=1`。版は公開から
   14 日たったものを選び、変えたら `MISE_GITHUB_TOKEN=$(gh auth token) mise lock --platform linux-x64,linux-arm64,macos-arm64,windows-x64`
   （トークンが無いと GitHub API の制限で記録が黙って欠ける）。`mise.lock` は書式 1（書式 2 を読めるのは mise 2026.9.7 から。
@@ -121,8 +121,8 @@ hasami/
 │   └── pyproject.toml
 ├── .github/actions/setup-mise/  # jdx/mise-action で mise.toml のツールのうちジョブに要るものを入れる
 ├── .github/workflows/
-│   ├── ci.yml          # Quality（ubuntu・macOS で make setup と make ci）と、リリースと同じ 6 ターゲットのビルド
-│   │                   # （Linux ARM64 は ubuntu-24.04-arm でそのまま作る。Windows は make を使わず、Build ジョブで cargo test も回す）
+│   ├── ci.yml          # Ubuntu の Quality と、リリースと同じ 6 ターゲットの Build。macOS の検査も Build で行う
+│   │                   # （Linux ARM64 は ubuntu-24.04-arm でそのまま作る。Windows は make を使わず、Build で cargo test も回す）
 │   ├── dict-build.yml  # 配布辞書を作り、検証・受け入れテスト・例外表との照合・圧縮・目録を経て artifact に上げる
 │   │                   # （release.yml がタグで呼ぶ。辞書を変える PR ではブランチで手で動かす）
 │   ├── dict-update.yml # 最新の取得版と SHA-256 を解決し、辞書・例外表・通常の CI を検証して自動コミット
@@ -133,15 +133,24 @@ hasami/
 ├── mise.toml           # ツールの版（Rust・Python・Ruby・uv・maturin）
 ├── mise.lock           # mise.toml のツールの URL と SHA-256（linux-x64・linux-arm64・macos-arm64・windows-x64）
 ├── docs/               # README から分けた文書（辞書・修復・解析の仕組み・Rust / Python / C の API・ベンチマーク・開発）と設計の記録
-└── README.md           # 日本語だけ（Cargo.toml の [workspace.metadata.project-standard] で readme-languages = ["ja"]）
+├── README.md           # 日本語が既定。Cargo.toml の [workspace.metadata.project-standard] で readme-languages = ["ja", "en"]
+└── README.en.md        # 英語版。節の順序・利用例・リンクを日本語版とそろえる
 ```
+
+README から直接リンクする `docs/` の文書は `*.ja.md` が日本語版、`*.md` が英語版。例や測定値を変えたら両方を更新する。
+
+## 設計判断の記録
+
+重要な判断は `docs/adr/` に連番で 1 件ずつ記録する。背景、比較した案と採否の理由、影響、見直す条件を書き、
+[一覧](docs/adr/README.md) に番号、題名、状態と本文へのリンクを追加する。方針を変えたら旧記録を残し、
+新旧の記録を相互にリンクして一覧の状態を更新する。
 
 ## feature
 - feature なし（`default-features = false`）: 辞書不要の文分割 `sentence` だけ。依存は無い（noslop がこの構成で使う）
 - `analyzer`: 形態素解析。`sentence` 以外のモジュール（analyzer・char_class・dict・ffi・hsd・lattice・pos）と
   再エクスポート（`Analyzer`・`DictEntry`・`DictError`・`Dictionary`・`Token`・`CoarsePos`）、`include_hsd!` マクロ。
   依存は memmap2・bytemuck
-- `c-api`: `analyzer` を含み、`ffi` の5関数を C の固定シンボル名で公開する。C ライブラリのビルドは `docs/c-api.md`
+- `c-api`: `analyzer` を含み、`ffi` の5関数を C の固定シンボル名で公開する。C ライブラリのビルドは `docs/c-api.ja.md`
 - `download`: リリースの配布辞書の取得（`hasami::download`）。`analyzer` を含む。依存は ureq（rustls・platform-verifier）・
   sha2・tempfile・serde・serde_json・ruzstd（C のライブラリを使わない zstd の展開）。noslop などの利用側が
   自分で HTTP・検証・置き方を書かずに済むように公開している
@@ -265,7 +274,7 @@ Ruby のロックは Windows とほかの OS で設定が異なり、通常の `
 版を更新してロックを作り直すときはこの指定を外し、4 環境分の取得先と SHA-256 が残っていることを確かめる。
 `make SHELL=C:/PROGRA~1/Git/bin/sh.exe ci` で Git for Windows のシェルを指定する。
 `scripts/test_dictionary_*.py` も Bash を使うため、実行前に Git for Windows の `bin` を PATH の先頭へ置く
-（System32 の `bash.exe` は WSL の起動用）。手順は `docs/development.md`。
+（System32 の `bash.exe` は WSL の起動用）。手順は `docs/development.ja.md`。
 辞書取得の性能比較には `scripts/bench-dictionary-download.py` を使う。ローカル HTTP から同じ辞書を取得し、
 変更前後を交互に測る。Windows では CPU 時間と最大 Working Set も記録する。
 辞書全体を走査する `info --verify`・`export`・`export-sentence-exceptions` の性能比較には
@@ -308,7 +317,7 @@ v26.11.102 で解析の費用が約 30% 増えた）。絞り込まない参照�
 ## 辞書ソースの既知の欠陥
 
 複数の辞書ソースをマージしているため、ソース側の欠陥がそのまま解析結果に出る。
-`hasami repair` で修復・除去する（詳細は `docs/dictionary-repair.md`）。
+`hasami repair` で修復・除去する（詳細は `docs/dictionary-repair.ja.md`）。
 
 | ソース | 欠陥 | 影響 | 対処 |
 | --- | --- | --- | --- |
@@ -325,12 +334,12 @@ v26.11.102 で解析の費用が約 30% 増えた）。絞り込まない参照�
 | IPAdic | char.def の未知語の候補（group・length。hasami は MeCab と同じ意味で読む）が、ひらがなの並びを 1 つの名詞にし（HIRAGANA 0 1 2）、英数字を 1 文字に分けない（ALPHA・NUMERIC 1 1 0）。中黒・× ÷ がカタカナ・英字の範囲にある | 「なき / ゃいけないってこともないし」、「ジョン・カーター」が 1 語になって読みを補えない、「microSD×C」が 1 語 | `scripts/prepare_ipadic.py` が HIRAGANA 0 0 2、ALPHA・NUMERIC 1 1 1 にし、U+30FB・U+00D7・U+00F7 を SYMBOL にする（カタカナは 1 1 2 のまま、並び全体を 1 語にできる） |
 | IPAdic | CSV が EUC-JP で、ダッシュ・波ダッシュ・マイナス等 7 字は変換表で写し先が分かれる | encoding_rs（WHATWG）の変換だと「—」「〜」「−」の語が辞書に無くなる | `DictBuilder::decode_to_utf8` が JIS の対応表（MeCab と同じ字）にそろえ、`prepare_ipadic.py` が Windows 側の「―」「～」「－」の別表記を足す |
 | IPAdic | 「−」「－」を「ヒク」と読む | 文章ではハイフン代わりが多く「K−POP」が「ケーヒクポップ」になる | `dict/user-remove/misreading-entries.csv`（NEologd を含む 2 辞書） |
-| IPAdic / NEologd / SudachiDict | 中国・朝鮮系の姓・名（1 文字姓の音読み、朝鮮語・普通話の字音で読む名、カタカナの外国人名） | 「金がない」→「キムガナイ」（朝鮮の姓の「金(キム)」）。「何なのか」→「ガナノカ」 | `dict/user-remove/foreign-names.csv` を `repair --remove`。生成は `scripts/find_foreign_names.py`（`docs/dictionary-repair.md` の「外国人名の除去」） |
-| NEologd | 一般語を「名詞,固有名詞,一般」で登録している（成果物・多角的・包括的・可視化・言語化・心理的・安全性・担当者 など） | 固有名詞を具体性の手掛かりに数える処理（noslop）で抽象的な文が具体的に見える。品詞が固有名詞なので接続も固有名詞のもの（「言語化と」が「言語 / 化 / と」に割れる） | `repair --demote-common-proper-nouns <IPAdic の中間辞書>`。IPAdic で「一般名詞 + 一般名詞を作る接尾辞」に分かれる語を `名詞,一般`（〜化はサ変接続、〜的は形容動詞語幹）にし、文脈 ID も付け替える（`docs/dictionary-repair.md` の「一般語の固有名詞の降格」） |
+| IPAdic / NEologd / SudachiDict | 中国・朝鮮系の姓・名（1 文字姓の音読み、朝鮮語・普通話の字音で読む名、カタカナの外国人名） | 「金がない」→「キムガナイ」（朝鮮の姓の「金(キム)」）。「何なのか」→「ガナノカ」 | `dict/user-remove/foreign-names.csv` を `repair --remove`。生成は `scripts/find_foreign_names.py`（`docs/dictionary-repair.ja.md` の「外国人名の除去」） |
+| NEologd | 一般語を「名詞,固有名詞,一般」で登録している（成果物・多角的・包括的・可視化・言語化・心理的・安全性・担当者 など） | 固有名詞を具体性の手掛かりに数える処理（noslop）で抽象的な文が具体的に見える。品詞が固有名詞なので接続も固有名詞のもの（「言語化と」が「言語 / 化 / と」に割れる） | `repair --demote-common-proper-nouns <IPAdic の中間辞書>`。IPAdic で「一般名詞 + 一般名詞を作る接尾辞」に分かれる語を `名詞,一般`（〜化はサ変接続、〜的は形容動詞語幹）にし、文脈 ID も付け替える（`docs/dictionary-repair.ja.md` の「一般語の固有名詞の降格」） |
 | NEologd | 規則で拾えない一般語が固有名詞・人名になっている（ステークホルダー、原形が「ANGAGEMENT」「Youth case」の人名もあるエンゲージメント・ユースケース、爆速） | 同上 | `dict/user-remove/common-words-as-proper-nouns.csv` で固有名詞のエントリを落とし、`dict/user/common-word-fixes.csv` で一般名詞を足す |
-| NEologd `mecab-user-dict-seed` | 曲名・作品名・キャッチフレーズとして、文や句そのもの（どうでしょう、作りました、個人の感想です、辻褄を合わせる、一緒に、なのか（人名））や句点付きの語（好きだ。、こんにちは。、…。（人名、読みはサイレンス））を固有名詞 1 語で登録している | 文末の表現が固有名詞 1 語になり、文末の「。」を取り込む。否定・意志の助動詞や終助詞が消え、文末の型・否定の判定が誤る（Issue #1・#2） | `repair --drop-sentence-like-nouns <IPAdic の中間辞書>`。IPAdic で文法に合う文や句（述語・助詞で終わる並び、機能語だけの並び、感動詞、記号 + 文末記号）に分かれるエントリを落とす（`docs/dictionary-repair.md` の「文や句の名詞の削除」）。文末記号で終わる文は内容語 1 つ以下だけを落とし、長い作品名（やはり俺の青春ラブコメはまちがっている。）は文分割の例外表のために残す。名詞で終わる決まり文句（個人の感想）は `dict/user-remove/common-words-as-proper-nouns.csv` |
+| NEologd `mecab-user-dict-seed` | 曲名・作品名・キャッチフレーズとして、文や句そのもの（どうでしょう、作りました、個人の感想です、辻褄を合わせる、一緒に、なのか（人名））や句点付きの語（好きだ。、こんにちは。、…。（人名、読みはサイレンス））を固有名詞 1 語で登録している | 文末の表現が固有名詞 1 語になり、文末の「。」を取り込む。否定・意志の助動詞や終助詞が消え、文末の型・否定の判定が誤る（Issue #1・#2） | `repair --drop-sentence-like-nouns <IPAdic の中間辞書>`。IPAdic で文法に合う文や句（述語・助詞で終わる並び、機能語だけの並び、感動詞、記号 + 文末記号）に分かれるエントリを落とす（`docs/dictionary-repair.ja.md` の「文や句の名詞の削除」）。文末記号で終わる文は内容語 1 つ以下だけを落とし、長い作品名（やはり俺の青春ラブコメはまちがっている。）は文分割の例外表のために残す。名詞で終わる決まり文句（個人の感想）は `dict/user-remove/common-words-as-proper-nouns.csv` |
 | NEologd `*-ortho-variant-dict-seed` | 漢字語をかなで書いた表記ゆれを機械的に作り、機能語・活用形と同じ形になる（ありません=有馬線、しません=志摩線、回ろう=回廊、いって=一手、しながら=品柄、および=お呼び、では=出端、きっと=キット） | 「ありません」が固有名詞、「および」「では」が名詞になり、活用形と助動詞の並びが崩れる（Issue #1・#3） | 同上（表記ゆれは名詞を含まない並びと、1 語の副詞・接続詞・連体詞・用言に限る）。削除した語の位置で助詞に勝つようになった表記ゆれ（とはい=徒輩、かじゃ=冠者、にそう=尼僧）は `dict/user-remove/misreading-entries.csv` |
-| NEologd `mecab-user-dict-seed` | 数と単位の記号だけの語（50%、0.1℃、30℃（原形「30度」、読み「サンジュウドシー」））を「名詞,固有名詞,一般」で登録している（2,549 語） | 単位が数から分かれず、単位を 名詞,接尾,助数詞 にする処理（Issue #7）が効かない | `repair --drop-quantity-nouns <IPAdic の中間辞書>`。人名・組織（100%ORANGE、4℃）は残す（`docs/dictionary-repair.md` の「数と単位の組の削除」） |
+| NEologd `mecab-user-dict-seed` | 数と単位の記号だけの語（50%、0.1℃、30℃（原形「30度」、読み「サンジュウドシー」））を「名詞,固有名詞,一般」で登録している（2,549 語） | 単位が数から分かれず、単位を 名詞,接尾,助数詞 にする処理（Issue #7）が効かない | `repair --drop-quantity-nouns <IPAdic の中間辞書>`。人名・組織（100%ORANGE、4℃）は残す（`docs/dictionary-repair.ja.md` の「数と単位の組の削除」） |
 | `dict/user/vocab-from-training.csv`（音声合成の学習語彙） | 活用の途中で切れた動詞（やって、出さ、合わ、頑張ろう、守れない など 29 語）を文脈 ID 619（一段動詞の基本形）・コスト -5000 で入れていた。「どうか」も -5000 | 「やってきた」が やって/きた(名詞)、「どうかしら」が どうか/しら(名詞)（IPAdic の名詞「きた」「しら」と組む。Issue #3）。「出さ/ない」の「ない」が形容詞になり、意志の「う」・否定の「ない」が 1 語に埋もれる | 活用の途中の動詞を除き、「どうか」のコストを 4500 にした（「どうかお願いします」は どうか のまま）。IPAdic の 助詞,格助詞,連語「という」に勝っていた接続詞「という」（原形「というより」）も除いた |
 | IPAdic / NEologd | 「深掘り」「深堀り」「腹落ち」が 1 語にならない | 「深(形容詞) / 掘り(動詞)」「深堀(人名) / り」「腹 / 落ち(接尾)」 | `dict/user/common-word-fixes.csv`（名詞,サ変接続。「深堀り」の原形は「深掘り」） |
 | NEologd `neologd-adjective-std-dict-seed` | 形容詞・イ段の 143 語で、ガル接続のエントリの表層形が基本形のまま（「うそ寂しい」がガル接続） | 原形は正しい。このエントリが選ばれると活用形がガル接続になる（「くどくどしい説明」の「くどくどしい」） | 対処なし（原形の修復は不要。活用語で「活用形が基本形でも `*` でもなく原形 = 表層形」の 173 件は、この 143 件と IPAdic の「乞う(連用タ接続)」「あり(ラ変連用形)」など原形と同形の活用形だけ） |
@@ -344,7 +353,7 @@ v26.11.102 で解析の費用が約 30% 増えた）。絞り込まない参照�
 未知語の候補は MeCab と同じ（`UnkGrouping::for_each_len`）。候補ごとに unk.def の文字種のテンプレートの数だけノードを
 作り（`Dictionary::unk_templates`、`Node::entry` は `UNK_FLAG | テンプレートの番号`）、品詞は接続コストで決まる
 （MeCab と同じ。解析の時間は約 15% 増えた。`docs/performance.md`）。`lattice.rs` はカタカナの並び全体の候補に規則を足す
-（詳細は `docs/architecture.md` の「未知語」、経緯は `docs/hsd-format.md` の 7 章）。
+（詳細は `docs/architecture.ja.md` の「未知語」、経緯は `docs/hsd-format.md` の 7 章）。
 
 - 3 字以上の並び全体の候補は、3 字以上（`COMPOUND_MIN_CHARS`）の既知語を隙間なく並べて覆えるなら作らない（`RunCover`）。
   最初の語は並びの前から、最後の語は並びの後まで伸びてよい。候補と同じ表層の 1 語だけでは覆えたことにしない
