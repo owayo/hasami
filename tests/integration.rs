@@ -2454,6 +2454,30 @@ fn test_export_keeps_group_order_and_four_pos_columns() {
 }
 
 #[test]
+fn test_export_keeps_kana_utf8_and_omitted_fields_separate() {
+    let mut builder = DictBuilder::new();
+    // 同じ群の中で、3 列とも異なるカタカナ、UTF-8、短い読みと省略した列を順に出す。
+    for (base, reading, pronunciation) in [
+        ("カタカナ", "カナヨミ", "カナヨミー"),
+        ("原,形", "よみ", "発音"),
+        ("語", "ゴ", "ゴ"),
+    ] {
+        builder.add_entry(entry("語", "名詞", base, reading, pronunciation));
+    }
+    let dict = builder.build().unwrap();
+    let mut csv = Vec::new();
+    assert_eq!(hasami::dict::write_lexicon_csv(&dict, &mut csv).unwrap(), 3);
+    assert_eq!(
+        String::from_utf8(csv).unwrap(),
+        concat!(
+            "語,1,1,3000,名詞,*,*,*,*,*,カタカナ,カナヨミ,カナヨミー\n",
+            "語,1,1,3000,名詞,*,*,*,*,*,\"原,形\",よみ,発音\n",
+            "語,1,1,3000,名詞,*,*,*,*,*,語,ゴ,ゴ\n",
+        )
+    );
+}
+
+#[test]
 fn test_export_preserves_io_errors() {
     use std::io::{self, ErrorKind, Write};
 

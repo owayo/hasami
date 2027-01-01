@@ -2204,21 +2204,21 @@ pub fn write_lexicon_csv<W: std::io::Write>(dict: &Dictionary, writer: W) -> io:
         .flexible(true)
         .from_writer(writer);
     let mut count = 0;
-    dict.for_each_entry(|e| {
-        let mut parts = e.pos.splitn(4, ',');
+    dict.for_each_lexicon_row(|row| {
+        let mut parts = row.pos.splitn(4, ',');
         let pos_cols: [&str; 4] = std::array::from_fn(|_| parts.next().unwrap_or("*"));
         // 数値は CSV ライターに直接渡し、各行で 3 つの文字列を確保せずに済ませる。
         wtr.serialize((
-            &*e.surface,
-            e.left_id,
-            e.right_id,
-            e.cost,
+            row.surface,
+            row.entry.left_id(),
+            row.entry.right_id,
+            row.entry.cost,
             pos_cols,
-            &*e.conj_type,
-            &*e.conj_form,
-            &*e.base_form,
-            &*e.reading,
-            &*e.pronunciation,
+            row.conj_type,
+            row.conj_form,
+            row.base_form,
+            row.reading,
+            row.pronunciation,
         ))
         // csv::Error の一律変換で BrokenPipe などの種類を失わないようにする。
         .map_err(|err| match err.into_kind() {

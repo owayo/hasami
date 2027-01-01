@@ -176,6 +176,19 @@ fn to_token_conj(values: &[Arc<str>]) -> Vec<Arc<str>> {
         .collect()
 }
 
+/// CSV に書く 1 行分の値。文字列は辞書、表層形の一覧、復号用の文字列から借りる。
+#[cfg(feature = "build")]
+pub(crate) struct LexiconRow<'a> {
+    pub surface: &'a str,
+    pub entry: EntryRecord,
+    pub pos: &'a str,
+    pub conj_type: &'a str,
+    pub conj_form: &'a str,
+    pub base_form: &'a str,
+    pub reading: &'a str,
+    pub pronunciation: &'a str,
+}
+
 /// trie の全キーを 1 本の緩衝に詰めた列
 ///
 /// 表層形ごとに `String` を持つと、大きい辞書では割り当てが数百万回になり、並べ替えでも
@@ -791,7 +804,7 @@ impl Dictionary {
         Ok(groups)
     }
 
-    /// 全エントリを表層形のバイト順（同じ表層形の中は群の順）に渡す。export・repair・merge 用
+    /// 全エントリを表層形のバイト順（同じ表層形の中は群の順）に渡す。repair・merge など、値を保持する処理用。
     pub fn for_each_entry(
         &self,
         mut cb: impl FnMut(DictEntry) -> Result<(), DictError>,
@@ -801,6 +814,40 @@ impl Dictionary {
         for (start, key) in groups.iter() {
             let surface: Arc<str> = Arc::from(key);
             entries.visit_group(start as usize, |i, e| cb(self.entry_at(i, &e, &surface)?))?;
+        }
+        Ok(())
+    }
+
+    /// `for_each_entry` と同じ順で、各行を書き終わるまでだけ文字列を貸す。
+    #[cfg(feature = "build")]
+    pub(crate) fn for_each_lexicon_row(
+        &self,
+        mut visit: impl FnMut(LexiconRow<'_>) -> Result<(), DictError>,
+    ) -> Result<(), DictError> {
+        let entries = self.entries();
+        let groups = self.groups()?;
+        let mut base_buf = String::new();
+        let mut reading_buf = String::new();
+        let mut pron_buf = String::new();
+        for (start, surface) in groups.iter() {
+            entries.visit_group(start as usize, |i, entry| {
+                let f = self.feature(i)?;
+                let reading = f.reading.decode_into(&mut reading_buf);
+                visit(LexiconRow {
+                    surface,
+                    entry,
+                    pos: &self.pos[f.pos_id as usize],
+                    conj_type: &self.conj_types[f.conj_type_id as usize],
+                    conj_form: &self.conj_forms[f.conj_form_id as usize],
+                    base_form: f
+                        .base_form
+                        .map_or(surface, |b| b.decode_into(&mut base_buf)),
+                    reading,
+                    pronunciation: f
+                        .pronunciation
+                        .map_or(reading, |p| p.decode_into(&mut pron_buf)),
+                })
+            })?;
         }
         Ok(())
     }

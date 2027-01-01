@@ -227,34 +227,33 @@ pub enum PackedStr<'a> {
     Utf8(&'a str),
 }
 
-impl PackedStr<'_> {
+impl<'a> PackedStr<'a> {
     pub fn into_string(self) -> String {
         match self {
             PackedStr::Utf8(s) => s.to_owned(),
             PackedStr::Kana(bytes) => {
                 let mut s = String::with_capacity(bytes.len() * 3);
-                for &b in bytes {
-                    // 復号時に 0x5F 以下を確かめてあるので必ず文字になる
-                    s.push(char::from_u32(KANA_BASE + b as u32).unwrap_or('\u{FFFD}'));
-                }
+                unpack_kana(bytes, &mut s);
                 s
             }
         }
     }
 
-    /// `Arc<str>` にする。カタカナ詰めは `scratch` に復号してから 1 回だけ確保する
-    /// （String を作ってから Arc に移すと確保が 2 回・解放が 1 回になる）
-    pub fn to_arc(self, scratch: &mut String) -> Arc<str> {
+    /// UTF-8 は辞書からそのまま借り、カタカナ詰めだけを作業用の文字列に復号する。
+    pub(crate) fn decode_into(self, scratch: &'a mut String) -> &'a str {
         match self {
-            PackedStr::Utf8(s) => Arc::from(s),
+            PackedStr::Utf8(s) => s,
             PackedStr::Kana(bytes) => {
                 scratch.clear();
-                for &b in bytes {
-                    scratch.push(char::from_u32(KANA_BASE + b as u32).unwrap_or('\u{FFFD}'));
-                }
-                Arc::from(scratch.as_str())
+                unpack_kana(bytes, scratch);
+                scratch
             }
         }
+    }
+
+    /// `Arc<str>` にする。作業用の文字列を使い回すと、確保は Arc の 1 回で済む。
+    pub fn to_arc(self, scratch: &mut String) -> Arc<str> {
+        Arc::from(self.decode_into(scratch))
     }
 
     pub fn is_empty(self) -> bool {
@@ -276,6 +275,13 @@ impl PackedStr<'_> {
                     && chars.next().is_none()
             }
         }
+    }
+}
+
+fn unpack_kana(bytes: &[u8], out: &mut String) {
+    for &b in bytes {
+        // レコードを読むときに 0x5F 以下を確かめてあるので必ず文字になる。
+        out.push(char::from_u32(KANA_BASE + b as u32).unwrap_or('\u{FFFD}'));
     }
 }
 
