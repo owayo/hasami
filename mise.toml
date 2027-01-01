@@ -20,7 +20,7 @@ rust = { version = "1.100.1", profile = "minimal", components = ["rustfmt", "cli
 python = "3.13.18"
 # Release で CLI の platform gem を組み立てて配布する
 ruby = "4.0.10"
-"aqua:astral-sh/uv" = "0.13.15"
+"aqua:astral-sh/uv" = "0.14.0"
 "github:PyO3/maturin" = "1.16.0"
 
 [env]
