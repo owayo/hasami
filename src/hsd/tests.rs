@@ -1056,6 +1056,16 @@ fn detects_broken_references() {
             }
             let dict = load(&bad).unwrap();
             assert!(dict.verify().is_err(), "{name}");
+            assert!(matches!(dict.lookup("東京"), Err(DictError::Corrupt(_))));
+            assert!(matches!(
+                dict.cheapest_exact("東京", |_| true),
+                Err(DictError::Corrupt(_))
+            ));
+            assert!(matches!(
+                dict.for_each_entry(|_| Ok(())),
+                Err(DictError::Corrupt(_))
+            ));
+            assert!(crate::dict::write_lexicon_csv(&dict, std::io::sink()).is_err());
             // 最後の群が配列の外まで続く → 解析時にエラー
             let mut analyzer = Analyzer::from_dict(dict);
             assert!(analyzer.try_tokenize("𠮷野家").is_err(), "{name}");

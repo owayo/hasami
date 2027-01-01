@@ -1,5 +1,6 @@
 //! セクションに並べる固定長レコード（bytemuck で mmap からそのまま参照する）
 
+use super::DictError;
 use bytemuck::{Pod, Zeroable};
 
 /// GRAMMAR の 1 要素（6 バイト）。各番号は対応する文字列表を指す。
@@ -83,6 +84,25 @@ impl EntrySlice<'_> {
 
     pub fn iter(self) -> impl Iterator<Item = EntryRecord> {
         (0..self.len()).map(move |i| self.get(i).unwrap())
+    }
+
+    /// 群の末尾の印まで順に渡し、次の位置を返す。印より先に配列が尽きたら辞書の破損。
+    pub fn visit_group(
+        self,
+        start: usize,
+        mut visit: impl FnMut(usize, EntryRecord) -> Result<(), DictError>,
+    ) -> Result<usize, DictError> {
+        let mut i = start;
+        loop {
+            let entry = self.get(i).ok_or_else(|| {
+                DictError::corrupt(format!("group at {start} runs past the last entry"))
+            })?;
+            visit(i, entry)?;
+            i += 1;
+            if entry.is_last() {
+                return Ok(i);
+            }
+        }
     }
 
     #[cfg(all(test, feature = "build"))]

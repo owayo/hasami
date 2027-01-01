@@ -682,7 +682,7 @@ impl Dictionary {
         &self.token_conj_forms[id as usize]
     }
 
-    /// `text` の接頭辞に一致する語を引く。Returns: (接頭辞の終わりのバイト位置, その表層形のエントリ) の列
+    /// `text` の接頭辞に一致する語を引き、(接頭辞の終わりのバイト位置, その表層形のエントリ) の列を返す。
     pub fn lookup(&self, text: &str) -> Result<Vec<(usize, Vec<DictEntry>)>, DictError> {
         let mut hits: Vec<(usize, u32)> = Vec::new();
         self.trie()
@@ -692,17 +692,10 @@ impl Dictionary {
         for (end, group) in hits {
             let surface: Arc<str> = Arc::from(&text[..end]);
             let mut list = Vec::new();
-            let mut i = group as usize;
-            loop {
-                let e = entries.get(i).ok_or_else(|| {
-                    DictError::corrupt(format!("group at {group} runs past the last entry"))
-                })?;
+            entries.visit_group(group as usize, |i, e| {
                 list.push(self.entry_at(i, &e, &surface)?);
-                if e.is_last() {
-                    break;
-                }
-                i += 1;
-            }
+                Ok(())
+            })?;
             out.push((end, list));
         }
         Ok(out)
@@ -727,22 +720,14 @@ impl Dictionary {
         let Some(group) = group else {
             return Ok(None);
         };
-        let entries = self.entries();
         let mut best = None;
-        let mut i = group as usize;
-        loop {
-            let e = entries.get(i).ok_or_else(|| {
-                DictError::corrupt(format!("group at {group} runs past the last entry"))
-            })?;
+        self.entries().visit_group(group as usize, |i, e| {
             if accept(&self.feature(i)?) && best.as_ref().is_none_or(|&(cost, _, _)| e.cost < cost)
             {
                 best = Some((e.cost, i, e));
             }
-            if e.is_last() {
-                break;
-            }
-            i += 1;
-        }
+            Ok(())
+        })?;
         best.map(|(_, i, e)| self.entry_at(i, &e, &Arc::from(surface)))
             .transpose()
     }
@@ -815,17 +800,7 @@ impl Dictionary {
         let groups = self.groups()?;
         for (start, key) in groups.iter() {
             let surface: Arc<str> = Arc::from(key);
-            let mut i = start as usize;
-            loop {
-                let e = entries.get(i).ok_or_else(|| {
-                    DictError::corrupt(format!("group at {start} runs past the last entry"))
-                })?;
-                cb(self.entry_at(i, &e, &surface)?)?;
-                if e.is_last() {
-                    break;
-                }
-                i += 1;
-            }
+            entries.visit_group(start as usize, |i, e| cb(self.entry_at(i, &e, &surface)?))?;
         }
         Ok(())
     }
@@ -903,16 +878,7 @@ impl Dictionary {
                     "trie lookup of `{key}` does not return its group"
                 )));
             }
-            let mut end = start;
-            loop {
-                let e = entries.get(end).ok_or_else(|| {
-                    DictError::corrupt(format!("group at {start} runs past the last entry"))
-                })?;
-                end += 1;
-                if e.is_last() {
-                    break;
-                }
-            }
+            let end = entries.visit_group(start, |_, _| Ok(()))?;
             *sizes.entry(end - start).or_default() += 1;
             expected_start = end;
         }
