@@ -215,6 +215,8 @@ README から直接リンクする `docs/` の文書は `*.ja.md` が日本語�
 - `DictBuilder` - MeCab形式CSVから辞書構築。`write_hsd(path, &opts, progress)` でファイル、`build()` でメモリ上の辞書
 - `DictBuilder::load_hsd(path)` - 既存辞書からインポート（マージ・repair 用。支配エントリを除いた辞書は拒否）
 - `hasami::dict::write_lexicon_csv(&dict, w)` - MeCab 形式 CSV（13 列、活用型・活用形付き）に書き出す
+  `Dictionary::for_each_lexicon_row` は 1 行分の文字列を貸す。活用型・活用形の `*` はそのまま書き出す。
+  `for_each_entry` は `DictEntry` を保持する処理で使う。どちらも `EntrySlice::visit_group` で群の末尾を検査する。
 - C の宣言は `include/hasami.h` に置く。構造体の配置・5 関数の宣言を `src/ffi.rs` とそろえる。
 - `hasami_last_error(handle)` - C FFI の直前エラー取得（`handle == NULL` でも直近のロード失敗を参照可能）
 
@@ -279,7 +281,8 @@ Ruby のロックは Windows とほかの OS で設定が異なり、通常の `
 変更前後を交互に測る。Windows では CPU 時間と最大 Working Set も記録する。
 辞書全体を走査する `info --verify`・`export`・`export-sentence-exceptions` の性能比較には
 `scripts/bench-dictionary-tooling.py` を使う。変更前後を交互に測り、検証結果・CSV・例外表の一致も確かめる。
-過去の数値は [docs/measurements/dictionary-tooling-20261030/README.md](docs/measurements/dictionary-tooling-20261030/README.md)。
+過去の数値は [表層形の列挙](docs/measurements/dictionary-tooling-20261030/README.md)と
+[CSV 出力の文字列の再利用](docs/measurements/dictionary-export-20270102/README.md)を参照。
 
 独自 CSV は非公開の `owayo/hasami-dictionaries` で管理し、公開側では `dict/` 全体を追跡しない。
 辞書用 CI は `scripts/dictionary-inputs.json` の取得ブランチ（main）の HEAD を毎回 `dict/` に取得する。

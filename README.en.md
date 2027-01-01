@@ -160,7 +160,7 @@ Each line contains the original token, a tab, and nine comma-separated fields. T
 
 For standard input, hasami trims each line and skips blank lines. Use `-j` to set the thread count (one per CPU by default) or `-j 1` for single-threaded processing. Results stay in input order. Empty input produces no output and exits successfully. The CLI flushes buffered output before waiting for more input, so you can also send one line and read its result at a time.
 
-To export all entries as a 13-column MeCab CSV file, run `hasami export --dict "$(hasami dict path)" --output lex.csv`. Entries are sorted by the bytes of their surface forms. Entries with identical forms retain their dictionary order.
+To export all entries as a 13-column MeCab CSV file, run `hasami export --dict "$(hasami dict path)" --output lex.csv`. Omit `--output` to send the CSV to stdout and the entry count and elapsed time to stderr. Entries are sorted by the bytes of their surface forms. Entries with identical forms retain their dictionary order.
 
 ### Rust
 
